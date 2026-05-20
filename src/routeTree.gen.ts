@@ -17,6 +17,7 @@ import { Route as AppTicketsRouteImport } from './routes/_app/tickets'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppContactsRouteImport } from './routes/_app/contacts'
 import { Route as AppChannelsRouteImport } from './routes/_app/channels'
+import { Route as ApiPublicWhatsappInboundRouteImport } from './routes/api/public/whatsapp/inbound'
 
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
@@ -57,6 +58,12 @@ const AppChannelsRoute = AppChannelsRouteImport.update({
   path: '/channels',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiPublicWhatsappInboundRoute =
+  ApiPublicWhatsappInboundRouteImport.update({
+    id: '/api/public/whatsapp/inbound',
+    path: '/api/public/whatsapp/inbound',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -66,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/contacts': typeof AppContactsRoute
   '/settings': typeof AppSettingsRoute
   '/tickets': typeof AppTicketsRoute
+  '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -75,6 +83,7 @@ export interface FileRoutesByTo {
   '/contacts': typeof AppContactsRoute
   '/settings': typeof AppSettingsRoute
   '/tickets': typeof AppTicketsRoute
+  '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -86,6 +95,7 @@ export interface FileRoutesById {
   '/_app/contacts': typeof AppContactsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/tickets': typeof AppTicketsRoute
+  '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -97,6 +107,7 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/settings'
     | '/tickets'
+    | '/api/public/whatsapp/inbound'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -106,6 +117,7 @@ export interface FileRouteTypes {
     | '/contacts'
     | '/settings'
     | '/tickets'
+    | '/api/public/whatsapp/inbound'
   id:
     | '__root__'
     | '/'
@@ -116,6 +128,7 @@ export interface FileRouteTypes {
     | '/_app/contacts'
     | '/_app/settings'
     | '/_app/tickets'
+    | '/api/public/whatsapp/inbound'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -123,6 +136,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
+  ApiPublicWhatsappInboundRoute: typeof ApiPublicWhatsappInboundRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -183,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppChannelsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/public/whatsapp/inbound': {
+      id: '/api/public/whatsapp/inbound'
+      path: '/api/public/whatsapp/inbound'
+      fullPath: '/api/public/whatsapp/inbound'
+      preLoaderRoute: typeof ApiPublicWhatsappInboundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -207,6 +228,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,
+  ApiPublicWhatsappInboundRoute: ApiPublicWhatsappInboundRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
