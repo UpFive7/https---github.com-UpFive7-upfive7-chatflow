@@ -14,6 +14,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppTicketsRouteImport } from './routes/_app/tickets'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppContactsRouteImport } from './routes/_app/contacts'
 import { Route as AppChannelsRouteImport } from './routes/_app/channels'
 
@@ -41,6 +42,11 @@ const AppTicketsRoute = AppTicketsRouteImport.update({
   path: '/tickets',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContactsRoute = AppContactsRouteImport.update({
   id: '/contacts',
   path: '/contacts',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/channels': typeof AppChannelsRoute
   '/contacts': typeof AppContactsRoute
+  '/settings': typeof AppSettingsRoute
   '/tickets': typeof AppTicketsRoute
 }
 export interface FileRoutesByTo {
@@ -66,6 +73,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/channels': typeof AppChannelsRoute
   '/contacts': typeof AppContactsRoute
+  '/settings': typeof AppSettingsRoute
   '/tickets': typeof AppTicketsRoute
 }
 export interface FileRoutesById {
@@ -76,13 +84,28 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/_app/channels': typeof AppChannelsRoute
   '/_app/contacts': typeof AppContactsRoute
+  '/_app/settings': typeof AppSettingsRoute
   '/_app/tickets': typeof AppTicketsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/signup' | '/channels' | '/contacts' | '/tickets'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/signup'
+    | '/channels'
+    | '/contacts'
+    | '/settings'
+    | '/tickets'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/signup' | '/channels' | '/contacts' | '/tickets'
+  to:
+    | '/'
+    | '/login'
+    | '/signup'
+    | '/channels'
+    | '/contacts'
+    | '/settings'
+    | '/tickets'
   id:
     | '__root__'
     | '/'
@@ -91,6 +114,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/_app/channels'
     | '/_app/contacts'
+    | '/_app/settings'
     | '/_app/tickets'
   fileRoutesById: FileRoutesById
 }
@@ -138,6 +162,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTicketsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/contacts': {
       id: '/_app/contacts'
       path: '/contacts'
@@ -158,12 +189,14 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppChannelsRoute: typeof AppChannelsRoute
   AppContactsRoute: typeof AppContactsRoute
+  AppSettingsRoute: typeof AppSettingsRoute
   AppTicketsRoute: typeof AppTicketsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppChannelsRoute: AppChannelsRoute,
   AppContactsRoute: AppContactsRoute,
+  AppSettingsRoute: AppSettingsRoute,
   AppTicketsRoute: AppTicketsRoute,
 }
 
