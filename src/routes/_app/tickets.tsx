@@ -1,0 +1,278 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Send, Search, MessageSquare } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { sendWhatsappMessage } from "@/lib/whatsapp.functions";
+
+export const Route = createFileRoute("/_app/tickets")({
+  component: TicketsPage,
+  validateSearch: (s: Record<string, unknown>) => ({ id: typeof s.id === "string" ? s.id : undefined }),
+});
+
+type Ticket = {
+  id: string;
+  status: "open" | "pending" | "closed";
+  last_message_at: string;
+  unread_count: number;
+  contact: { id: string; name: string | null; phone: string | null; wa_id: string } | null;
+};
+
+type Message = {
+  id: string;
+  body: string | null;
+  direction: "inbound" | "outbound";
+  created_at: string;
+};
+
+function TicketsPage() {
+  const { id } = Route.useSearch();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const qc = useQueryClient();
+
+  const ticketsQuery = useQuery({
+    queryKey: ["tickets"],
+    queryFn: async (): Promise<Ticket[]> => {
+      const { data, error } = await supabase
+        .from("tickets")
+        .select("id,status,last_message_at,unread_count,contact:contacts(id,name,phone,wa_id)")
+        .order("last_message_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as unknown as Ticket[];
+    },
+  });
+
+  // Realtime invalidation
+  useEffect(() => {
+    const ch = supabase
+      .channel("rt-tickets")
+      .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, () => {
+        qc.invalidateQueries({ queryKey: ["tickets"] });
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
+        const ticketId = (payload.new as { ticket_id?: string })?.ticket_id;
+        if (ticketId) qc.invalidateQueries({ queryKey: ["messages", ticketId] });
+        qc.invalidateQueries({ queryKey: ["tickets"] });
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [qc]);
+
+  const tickets = ticketsQuery.data ?? [];
+  const filtered = useMemo(() => {
+    if (!search) return tickets;
+    const s = search.toLowerCase();
+    return tickets.filter(
+      (t) => t.contact?.name?.toLowerCase().includes(s) || t.contact?.phone?.includes(s),
+    );
+  }, [tickets, search]);
+
+  const selected = tickets.find((t) => t.id === id) ?? null;
+
+  return (
+    <div className="flex h-screen">
+      {/* List */}
+      <div className="flex w-80 flex-col border-r">
+        <div className="flex h-14 items-center gap-2 border-b px-3">
+          <Search className="h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Buscar..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="border-0 shadow-none focus-visible:ring-0"
+          />
+        </div>
+        <ScrollArea className="flex-1">
+          {ticketsQuery.isLoading && (
+            <p className="p-4 text-sm text-muted-foreground">Carregando...</p>
+          )}
+          {!ticketsQuery.isLoading && filtered.length === 0 && (
+            <div className="p-6 text-center text-sm text-muted-foreground">
+              Nenhum atendimento ainda. Mensagens recebidas no WhatsApp aparecerão aqui.
+            </div>
+          )}
+          {filtered.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => navigate({ to: "/tickets", search: { id: t.id } })}
+              className={cn(
+                "flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent",
+                id === t.id && "bg-accent",
+              )}
+            >
+              <Avatar className="h-10 w-10">
+                <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">{t.contact?.name || t.contact?.phone || t.contact?.wa_id}</span>
+                  <Badge variant={t.status === "open" ? "default" : "secondary"} className="text-[10px]">
+                    {t.status}
+                  </Badge>
+                </div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {new Date(t.last_message_at).toLocaleString()}
+                </div>
+              </div>
+              {t.unread_count > 0 && (
+                <Badge className="ml-auto h-5 min-w-5 rounded-full px-1 text-[10px]">{t.unread_count}</Badge>
+              )}
+            </button>
+          ))}
+        </ScrollArea>
+      </div>
+
+      {/* Conversation */}
+      <div className="flex flex-1 flex-col bg-muted/30">
+        {selected ? <Conversation ticket={selected} /> : <EmptyState />}
+      </div>
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground">
+      <MessageSquare className="mb-3 h-12 w-12 opacity-40" />
+      <p>Selecione uma conversa</p>
+    </div>
+  );
+}
+
+function Conversation({ ticket }: { ticket: Ticket }) {
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const msgsQuery = useQuery({
+    queryKey: ["messages", ticket.id],
+    queryFn: async (): Promise<Message[]> => {
+      const { data, error } = await supabase
+        .from("messages")
+        .select("id,body,direction,created_at")
+        .eq("ticket_id", ticket.id)
+        .order("created_at", { ascending: true })
+        .limit(500);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgsQuery.data]);
+
+  // Mark read when opening
+  useEffect(() => {
+    if (ticket.unread_count > 0) {
+      supabase.from("tickets").update({ unread_count: 0 }).eq("id", ticket.id).then(() => {
+        qc.invalidateQueries({ queryKey: ["tickets"] });
+      });
+    }
+  }, [ticket.id, ticket.unread_count, qc]);
+
+  const send = useMutation({
+    mutationFn: async () => {
+      if (!text.trim()) return;
+      const res = await sendWhatsappMessage({ data: { ticketId: ticket.id, body: text.trim() } });
+      if (!res.ok) throw new Error(res.error ?? "Falha ao enviar");
+    },
+    onSuccess: () => {
+      setText("");
+      qc.invalidateQueries({ queryKey: ["messages", ticket.id] });
+      qc.invalidateQueries({ queryKey: ["tickets"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <>
+      <div className="flex h-14 items-center justify-between border-b bg-background px-4">
+        <div>
+          <div className="font-medium">{ticket.contact?.name || ticket.contact?.phone}</div>
+          <div className="text-xs text-muted-foreground">{ticket.contact?.wa_id}</div>
+        </div>
+        <StatusActions ticket={ticket} />
+      </div>
+
+      <ScrollArea className="flex-1 px-4 py-4">
+        <div className="mx-auto flex max-w-2xl flex-col gap-2">
+          {(msgsQuery.data ?? []).map((m) => (
+            <div
+              key={m.id}
+              className={cn(
+                "max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm",
+                m.direction === "outbound"
+                  ? "ml-auto bg-primary text-primary-foreground"
+                  : "bg-background",
+              )}
+            >
+              <div className="whitespace-pre-wrap break-words">{m.body}</div>
+              <div className={cn("mt-1 text-[10px]", m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </div>
+            </div>
+          ))}
+          <div ref={endRef} />
+        </div>
+      </ScrollArea>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          send.mutate();
+        }}
+        className="flex items-end gap-2 border-t bg-background p-3"
+      >
+        <Textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Mensagem..."
+          rows={1}
+          className="min-h-10 resize-none"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send.mutate();
+            }
+          }}
+        />
+        <Button type="submit" disabled={send.isPending || !text.trim()}>
+          <Send className="h-4 w-4" />
+        </Button>
+      </form>
+    </>
+  );
+}
+
+function StatusActions({ ticket }: { ticket: Ticket }) {
+  const qc = useQueryClient();
+  async function setStatus(status: "open" | "pending" | "closed") {
+    const { error } = await supabase.from("tickets").update({ status }).eq("id", ticket.id);
+    if (error) return toast.error(error.message);
+    qc.invalidateQueries({ queryKey: ["tickets"] });
+    toast.success(`Status: ${status}`);
+  }
+  return (
+    <div className="flex gap-1">
+      <Button size="sm" variant={ticket.status === "pending" ? "default" : "outline"} onClick={() => setStatus("pending")}>
+        Pendente
+      </Button>
+      <Button size="sm" variant={ticket.status === "closed" ? "default" : "outline"} onClick={() => setStatus("closed")}>
+        Fechar
+      </Button>
+    </div>
+  );
+}
