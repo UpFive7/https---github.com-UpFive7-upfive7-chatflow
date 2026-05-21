@@ -58,7 +58,7 @@ function TagsPage() {
           <CardContent className="flex flex-wrap gap-2">
             {(data ?? []).length === 0 && <p className="text-sm text-muted-foreground">Nenhuma tag ainda.</p>}
             {(data ?? []).map((t) => (
-              <Badge key={t.id} className="gap-1 pr-1" style={{ background: t.color, color: "#fff" }}>
+              <Badge key={t.id} className="gap-1 pr-1" style={{ background: t.color ?? undefined, color: "#fff" }}>
                 {t.name}
                 <button onClick={() => remove(t.id)} className="ml-1 rounded p-0.5 hover:bg-black/20">
                   <Trash2 className="h-3 w-3" />

@@ -14,7 +14,10 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppTicketsRouteImport } from './routes/_app/tickets'
+import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppQueuesRouteImport } from './routes/_app/queues'
+import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppContactsRouteImport } from './routes/_app/contacts'
 import { Route as AppChannelsRouteImport } from './routes/_app/channels'
 import { Route as ApiPublicWhatsappInboundRouteImport } from './routes/api/public/whatsapp/inbound'
@@ -43,9 +46,24 @@ const AppTicketsRoute = AppTicketsRouteImport.update({
   path: '/tickets',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTagsRoute = AppTagsRouteImport.update({
+  id: '/tags',
+  path: '/tags',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQueuesRoute = AppQueuesRouteImport.update({
+  id: '/queues',
+  path: '/queues',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDashboardRoute = AppDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => AppRoute,
 } as any)
 const AppContactsRoute = AppContactsRouteImport.update({
@@ -71,7 +89,10 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/channels': typeof AppChannelsRoute
   '/contacts': typeof AppContactsRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/queues': typeof AppQueuesRoute
   '/settings': typeof AppSettingsRoute
+  '/tags': typeof AppTagsRoute
   '/tickets': typeof AppTicketsRoute
   '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
@@ -81,7 +102,10 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/channels': typeof AppChannelsRoute
   '/contacts': typeof AppContactsRoute
+  '/dashboard': typeof AppDashboardRoute
+  '/queues': typeof AppQueuesRoute
   '/settings': typeof AppSettingsRoute
+  '/tags': typeof AppTagsRoute
   '/tickets': typeof AppTicketsRoute
   '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
@@ -93,7 +117,10 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/_app/channels': typeof AppChannelsRoute
   '/_app/contacts': typeof AppContactsRoute
+  '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/queues': typeof AppQueuesRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/tags': typeof AppTagsRoute
   '/_app/tickets': typeof AppTicketsRoute
   '/api/public/whatsapp/inbound': typeof ApiPublicWhatsappInboundRoute
 }
@@ -105,7 +132,10 @@ export interface FileRouteTypes {
     | '/signup'
     | '/channels'
     | '/contacts'
+    | '/dashboard'
+    | '/queues'
     | '/settings'
+    | '/tags'
     | '/tickets'
     | '/api/public/whatsapp/inbound'
   fileRoutesByTo: FileRoutesByTo
@@ -115,7 +145,10 @@ export interface FileRouteTypes {
     | '/signup'
     | '/channels'
     | '/contacts'
+    | '/dashboard'
+    | '/queues'
     | '/settings'
+    | '/tags'
     | '/tickets'
     | '/api/public/whatsapp/inbound'
   id:
@@ -126,7 +159,10 @@ export interface FileRouteTypes {
     | '/signup'
     | '/_app/channels'
     | '/_app/contacts'
+    | '/_app/dashboard'
+    | '/_app/queues'
     | '/_app/settings'
+    | '/_app/tags'
     | '/_app/tickets'
     | '/api/public/whatsapp/inbound'
   fileRoutesById: FileRoutesById
@@ -176,11 +212,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTicketsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/tags': {
+      id: '/_app/tags'
+      path: '/tags'
+      fullPath: '/tags'
+      preLoaderRoute: typeof AppTagsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/queues': {
+      id: '/_app/queues'
+      path: '/queues'
+      fullPath: '/queues'
+      preLoaderRoute: typeof AppQueuesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/dashboard': {
+      id: '/_app/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AppDashboardRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/contacts': {
@@ -210,14 +267,20 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppChannelsRoute: typeof AppChannelsRoute
   AppContactsRoute: typeof AppContactsRoute
+  AppDashboardRoute: typeof AppDashboardRoute
+  AppQueuesRoute: typeof AppQueuesRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppTagsRoute: typeof AppTagsRoute
   AppTicketsRoute: typeof AppTicketsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppChannelsRoute: AppChannelsRoute,
   AppContactsRoute: AppContactsRoute,
+  AppDashboardRoute: AppDashboardRoute,
+  AppQueuesRoute: AppQueuesRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppTagsRoute: AppTagsRoute,
   AppTicketsRoute: AppTicketsRoute,
 }
 

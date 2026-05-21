@@ -59,7 +59,7 @@ function QueuesPage() {
             {(data ?? []).map((q) => (
               <div key={q.id} className="flex items-center justify-between rounded border p-2">
                 <div className="flex items-center gap-2">
-                  <span className="h-4 w-4 rounded" style={{ background: q.color }} />
+                  <span className="h-4 w-4 rounded" style={{ background: q.color ?? undefined }} />
                   <span>{q.name}</span>
                 </div>
                 <Button size="icon" variant="ghost" onClick={() => remove(q.id)}><Trash2 className="h-4 w-4" /></Button>
