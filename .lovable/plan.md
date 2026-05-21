@@ -1,99 +1,67 @@
+## Próximos passos — Fase 2 e Worker Baileys
 
-# Plano: CRM de atendimento (Lovable) + Worker Baileys (VPS)
+A Fase 1 (schema, auth, tickets, contatos, canais, webhook inbound, server function de envio) já está no ar. Agora vou entregar **o pacote do worker para o VPS** + **melhorias na UI** para o fluxo ficar utilizável de ponta a ponta.
 
-Construímos um sistema novo, estilo WhaTicket, dividido em duas partes que conversam entre si.
+### 1. Pacote do Worker Baileys (entregue como arquivos prontos no repo, pasta `worker/`)
 
-## Arquitetura
-
-```text
-┌──────────────────────────────┐         ┌────────────────────────────┐
-│   LOVABLE (esta app)         │         │   VPS (worker Node)        │
-│                              │         │                            │
-│  • UI React (TanStack)       │  HTTPS  │  • Baileys (WhatsApp Web)  │
-│  • Auth (Lovable Cloud)      │ ◄─────► │  • Sessão .auth/ em disco  │
-│  • Postgres (tickets, msgs)  │ webhook │  • Express minimalista     │
-│  • Server functions (API)    │         │  • Reconexão automática    │
-│  • Realtime (Supabase)       │         │  • PM2 + systemd           │
-└──────────────────────────────┘         └────────────────────────────┘
-        ▲                                          │
-        │ recebe mensagem nova (webhook)           │
-        └──────────────────────────────────────────┘
-        envia mensagem (HTTP POST do Lovable → worker)
+```
+worker/
+├── server.js          # Express + Baileys + webhook outbound
+├── package.json
+├── Dockerfile
+├── docker-compose.yml
+├── .env.example
+└── README.md          # passo a passo de deploy no VPS
 ```
 
-**Divisão clara:**
-- **Lovable** = cérebro (UI, dados, regras, autenticação, dashboards).
-- **VPS** = só o "modem WhatsApp" (Baileys + sessão).
+Endpoints do worker:
+- `GET  /qr`      → retorna QR code (base64/png) para parear
+- `GET  /status`  → `connected | disconnected | qr`
+- `POST /send`    → `{ to, body, mediaUrl? }` (autenticado via header `X-Token`)
+- `POST /logout`  → encerra sessão
+- **Outbound**: ao receber mensagem, faz `POST` para `{LOVABLE_URL}/api/public/whatsapp/inbound` com header `X-Signature` (HMAC SHA256 do body usando `HMAC_SECRET`)
 
-Vantagem: você itera a UI/regras aqui em segundos; o VPS quase nunca muda.
+Variáveis do worker (`.env`):
+- `PORT`, `LOVABLE_URL`, `HMAC_SECRET`, `WORKER_TOKEN`, `CHANNEL_ID`, `COMPANY_ID`
 
-## Módulos da v1 no Lovable
+Sessão Baileys persistida em volume Docker (`./sessions:/app/sessions`).
 
-1. **Auth + multi-tenant** — empresas, usuários, papéis (admin/agente), RLS por empresa.
-2. **Contatos** — sincronizam do WhatsApp via webhook.
-3. **Tickets/conversas** — inbox, atribuição, status (aberto/pendente/fechado), tags.
-4. **Chat em tempo real** — Supabase Realtime nas mensagens.
-5. **Filas e respostas rápidas**.
-6. **Dashboard** — TMA, volume por agente, por fila.
-7. **Configurações de canal** — cadastrar URL/token do worker, ver QR Code, status da sessão.
+### 2. Melhorias na UI (Lovable)
 
-## Worker no VPS (entregue como pacote pronto)
+- **Página `/channels`**: botão "Conectar" → busca `/qr` do worker e exibe o QR; polling de `/status` a cada 3s; mostra número conectado e botão "Desconectar".
+- **Página `/tickets`**: 
+  - Filtros por status (open / pending / closed) e fila.
+  - Botão "Resolver" no header da conversa.
+  - Indicador de não lidas (badge no item da lista).
+  - Auto-scroll para última mensagem.
+- **Página `/contacts`**: busca por nome/telefone + botão "Iniciar conversa".
+- **Página `/queues`** (nova): CRUD de filas (admin).
+- **Página `/tags`** (nova): CRUD de tags + aplicar tag em ticket.
+- **Página `/dashboard`** (nova, rota `/`): cards com tickets abertos, mensagens hoje, contatos novos, gráfico simples.
 
-Vou gerar, dentro de `/mnt/documents/whaticket-worker/`:
-- `server.js` (Express + Baileys)
-- Endpoints:
-  - `GET /qr` → devolve QR Code para parear
-  - `GET /status` → conectado/desconectado
-  - `POST /send` → envia mensagem (texto/mídia)
-  - `POST /logout` → desloga sessão
-- Webhook outbound: a cada mensagem recebida, faz `POST` no Lovable em `/api/public/whatsapp/inbound` (com HMAC para segurança).
-- `Dockerfile` + `docker-compose.yml` + `README` com passo a passo de deploy (1 comando para subir).
+### 3. Fluxo de teste end-to-end
 
-## Segurança
+1. Usuário faz signup → vira admin da própria empresa.
+2. Vai em `/channels` → cria canal com `worker_url` e `worker_token`.
+3. Sobe worker no VPS (Docker) com `CHANNEL_ID` correspondente.
+4. Clica "Conectar" → escaneia QR no celular.
+5. Mensagem recebida no WhatsApp → worker → webhook Lovable → aparece em `/tickets` em tempo real.
+6. Responde pela UI → server function → POST no worker → Baileys envia.
 
-- **HMAC compartilhado** entre Lovable e worker (header `X-Signature`).
-- Endpoint `/api/public/whatsapp/inbound` no Lovable valida assinatura antes de aceitar.
-- Worker só aceita POST de IPs que tenham o token correto.
-- **RLS** em todas as tabelas por `company_id` (`auth.uid()` → `user_roles`).
-- Roles em tabela separada (`user_roles` + função `has_role`), nunca no profile.
+### Detalhes técnicos
 
-## Stack técnica
+- Worker em Node 20, `@whiskeysockets/baileys` mais recente, `express`, `pino`, `qrcode`.
+- HMAC: `crypto.createHmac('sha256', secret).update(rawBody).digest('hex')` — comparação `timingSafeEqual` dos dois lados.
+- Idempotência: `messages.wa_message_id UNIQUE` por empresa para evitar duplicatas em reenvios do webhook.
+- Worker mono-canal (1 container = 1 número). Multi-número = vários containers com `CHANNEL_ID` diferentes.
 
-- **Lovable Cloud** (Postgres, Auth, Storage, Realtime).
-- **TanStack Start** (server functions para API).
-- **shadcn/ui + Tailwind** (UI).
-- **Worker:** Node 20 + `@whiskeysockets/baileys` + Express + Pino, no VPS via Docker.
+### O que NÃO entra nesta fase
 
-## Entregáveis por fase
+- Upload de mídia (áudio/imagem) — fica para Fase 3.
+- Chatbot / fluxos automáticos.
+- Relatórios avançados.
+- Campanhas em massa.
 
-**Fase 1 — Base (esta primeira implementação)**
-- Schema Postgres (empresas, profiles, user_roles, contacts, tickets, messages, queues, tags, channels).
-- RLS multi-tenant completa.
-- Auth (email/senha + Google).
-- UI: login, layout com sidebar, página de contatos, página de tickets (inbox + conversa), página de configurações de canal.
-- Endpoint público `/api/public/whatsapp/inbound` (recebe webhook do worker).
-- Server function `sendWhatsAppMessage` (chama worker).
-- Pacote do worker pronto em `/mnt/documents/`.
+### Pergunta antes de começar
 
-**Fase 2 — Refinamento (próximas iterações)**
-- Filas, tags, respostas rápidas, atribuição automática.
-- Dashboard com métricas.
-- Upload de mídia (Storage).
-- Notificações realtime.
-
-**Fase 3 — Deploy**
-- Você pega o ZIP do worker, sobe no VPS (`docker compose up -d`), pareia o QR.
-- Conecta a URL do worker nas configurações dentro do Lovable.
-- Publica o Lovable (botão Publish) → sistema no ar.
-
-## O que vai precisar de você
-
-- **Agora:** aprovar este plano.
-- **Depois da Fase 1:** um VPS (Ubuntu 22.04, 2GB RAM mínimo) com Docker para rodar o worker.
-- **Antes da Fase 2:** decidir se quer multi-tenant aberto a vários clientes ou single-tenant (só sua empresa). Plano atual assume multi-tenant.
-
-## Riscos a saber
-
-- **Baileys é não oficial** — risco de ban do número WhatsApp (médio). É o mesmo risco do WhaTicket original; nada que possamos eliminar.
-- **VPS precisa ficar ligado 24/7** — qualquer queda derruba o canal (mas a UI continua funcionando).
-- **Migração futura para API oficial Meta** fica fácil: basta trocar a chamada do `sendWhatsAppMessage` e o webhook inbound.
+Quer que eu entregue tudo isso de uma vez (worker + todas as páginas novas), ou prefere fatiado — primeiro o **worker + QR funcionando em `/channels`** (para você já testar a conexão real), e depois filas/tags/dashboard?
