@@ -47,13 +47,15 @@ export const getChannelStatus = createServerFn({ method: "POST" })
     try {
       const r = await callWorker(ch.worker_url!, ch.worker_token!, "/status");
       if (!r.ok) return { ok: false as const, error: `worker ${r.status}` };
-      const status = r.json?.status ?? "disconnected";
+      const rawStatus = r.json?.status ?? "disconnected";
+      // worker returns: disconnected | qr | connected; enum is disconnected | connecting | connected
+      const dbStatus = rawStatus === "qr" ? "connecting" : rawStatus;
       const phoneNumber = r.json?.phoneNumber ?? null;
       await supabaseAdmin
         .from("channels")
-        .update({ status, phone_number: phoneNumber, last_seen_at: new Date().toISOString() })
+        .update({ status: dbStatus, phone_number: phoneNumber, last_seen_at: new Date().toISOString() })
         .eq("id", ch.id);
-      return { ok: true as const, status, phoneNumber };
+      return { ok: true as const, status: rawStatus, phoneNumber };
     } catch (e) {
       return { ok: false as const, error: (e as Error).message };
     }
