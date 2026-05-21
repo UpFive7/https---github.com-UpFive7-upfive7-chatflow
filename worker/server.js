@@ -1,6 +1,10 @@
 /**
  * Atende Worker — Baileys + webhook
  * 1 container = 1 número de WhatsApp = 1 channel_id no Lovable
+ *
+ * O WORKER_TOKEN serve para duas coisas:
+ *  - autenticar requisições vindas do Lovable (header X-Worker-Token)
+ *  - assinar o webhook inbound enviado ao Lovable (HMAC SHA256)
  */
 import express from "express";
 import pino from "pino";
@@ -18,15 +22,13 @@ import {
 const {
   PORT = 3000,
   LOVABLE_URL,
-  HMAC_SECRET,
   WORKER_TOKEN,
   CHANNEL_ID,
-  COMPANY_ID,
   SESSION_DIR = "./sessions",
 } = process.env;
 
-if (!LOVABLE_URL || !HMAC_SECRET || !WORKER_TOKEN || !CHANNEL_ID || !COMPANY_ID) {
-  console.error("Missing required env vars: LOVABLE_URL, HMAC_SECRET, WORKER_TOKEN, CHANNEL_ID, COMPANY_ID");
+if (!LOVABLE_URL || !WORKER_TOKEN || !CHANNEL_ID) {
+  console.error("Missing required env vars: LOVABLE_URL, WORKER_TOKEN, CHANNEL_ID");
   process.exit(1);
 }
 
@@ -71,7 +73,6 @@ async function start() {
       if (code !== DisconnectReason.loggedOut) {
         setTimeout(start, 2000);
       } else {
-        // session invalid -> wipe
         fs.rmSync(path.join(SESSION_DIR, CHANNEL_ID), { recursive: true, force: true });
       }
     }
@@ -92,15 +93,15 @@ async function start() {
       const pushName = m.pushName ?? null;
       const waId = jid.split("@")[0];
 
+      // camelCase para casar com o webhook /api/public/whatsapp/inbound
       const payload = {
-        channel_id: CHANNEL_ID,
-        company_id: COMPANY_ID,
-        wa_id: waId,
-        jid,
+        channelId: CHANNEL_ID,
+        waId,
+        phone: waId,
         name: pushName,
         body: text,
-        wa_message_id: m.key.id,
-        timestamp: m.messageTimestamp ?? Math.floor(Date.now() / 1000),
+        waMessageId: m.key.id,
+        timestamp: Number(m.messageTimestamp ?? Math.floor(Date.now() / 1000)),
       };
       await forwardInbound(payload);
     }
@@ -109,7 +110,7 @@ async function start() {
 
 async function forwardInbound(payload) {
   const raw = JSON.stringify(payload);
-  const signature = crypto.createHmac("sha256", HMAC_SECRET).update(raw).digest("hex");
+  const signature = crypto.createHmac("sha256", WORKER_TOKEN).update(raw).digest("hex");
   try {
     const r = await fetch(`${LOVABLE_URL.replace(/\/$/, "")}/api/public/whatsapp/inbound`, {
       method: "POST",

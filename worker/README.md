@@ -13,34 +13,35 @@ sudo usermod -aG docker $USER && newgrp docker
 ### 2. Copie esta pasta para o VPS
 ```bash
 scp -r worker/ usuario@meuvps:/opt/atende-worker
-ssh usuario@meuvps
-cd /opt/atende-worker
+ssh usuario@meuvps && cd /opt/atende-worker
 ```
 
-### 3. Configure
+### 3. Crie o canal no Lovable PRIMEIRO
+- Acesse **Canais → Novo canal**
+- Preencha **Nome** e cole um `WORKER_TOKEN` gerado por você (`openssl rand -hex 32`)
+- `worker_url` = `http://IP_DO_VPS:3000` (ou domínio HTTPS — recomendado)
+- Salve. **Copie o ID do canal recém-criado** (aparece na lista).
+
+### 4. Configure o worker
 ```bash
 cp .env.example .env
-# Gere segredos:
-echo "HMAC_SECRET=$(openssl rand -hex 32)" >> .env
-echo "WORKER_TOKEN=$(openssl rand -hex 32)" >> .env
-nano .env   # preencha LOVABLE_URL, CHANNEL_ID, COMPANY_ID
+nano .env
+# Preencha:
+#   LOVABLE_URL    = URL publicada do seu app
+#   WORKER_TOKEN   = mesmo token colado no Lovable
+#   CHANNEL_ID     = UUID do canal copiado acima
 ```
 
-> `CHANNEL_ID` e `COMPANY_ID` você pega em **Canais → Novo canal** no Lovable.
-> Anote também `HMAC_SECRET` e `WORKER_TOKEN` — você cola eles no Lovable ao criar o canal.
-
-### 4. Suba
+### 5. Suba
 ```bash
 docker compose up -d --build
 docker compose logs -f worker
 ```
 
-### 5. Configure no Lovable
-- Vá em **Canais**
-- Cole `worker_url` = `http://IP_DO_VPS:3000` (ou um domínio HTTPS via Nginx)
-- Cole `WORKER_TOKEN` no campo "Token"
-- Cole `HMAC_SECRET` em **Configurações → HMAC do canal**
-- Clique **Conectar** → escaneie o QR code
+### 6. Conecte
+- Volte ao Lovable em **Canais → [seu canal] → Conectar**
+- Escaneie o QR code com o WhatsApp do celular
+- Status muda para **connected**
 
 ### Recomendado: HTTPS via Nginx + Certbot
 ```nginx
@@ -55,26 +56,25 @@ server {
 
 ## Endpoints
 
-| Método | Path      | Descrição                              |
-|--------|-----------|----------------------------------------|
-| GET    | /healthz  | Healthcheck público                    |
-| GET    | /status   | Status atual + número conectado        |
-| GET    | /qr       | QR code (data URL PNG) se aguardando   |
-| POST   | /send     | `{ to, text }` envia mensagem          |
-| POST   | /logout   | Encerra sessão e gera novo QR          |
-
-Todos exceto `/healthz` exigem header `X-Worker-Token: <WORKER_TOKEN>`.
+| Método | Path      | Auth              | Descrição                              |
+|--------|-----------|-------------------|----------------------------------------|
+| GET    | /healthz  | público           | Healthcheck                            |
+| GET    | /status   | X-Worker-Token    | Status + número conectado              |
+| GET    | /qr       | X-Worker-Token    | QR code (data URL PNG) se aguardando   |
+| POST   | /send     | X-Worker-Token    | `{ to, text }`                         |
+| POST   | /logout   | X-Worker-Token    | Encerra sessão e gera novo QR          |
 
 ## Webhook outbound
 
-Ao receber mensagem, faz `POST` para `${LOVABLE_URL}/api/public/whatsapp/inbound`
-com header `X-Signature: <hmac sha256 hex do body>`.
+Ao receber mensagem, o worker faz `POST` para
+`${LOVABLE_URL}/api/public/whatsapp/inbound` com header
+`X-Signature: <hmac sha256 hex(WORKER_TOKEN, rawBody)>`.
 
 ## Multi-número
 
-Suba vários containers, cada um com seu `CHANNEL_ID` e porta diferente:
+Suba vários containers, um por número:
 ```yaml
 services:
-  worker-1: { ports: ["3001:3000"], env_file: .env.1, ... }
-  worker-2: { ports: ["3002:3000"], env_file: .env.2, ... }
+  worker-1: { build: ., ports: ["3001:3000"], env_file: .env.1, volumes: ["./sessions-1:/app/sessions"] }
+  worker-2: { build: ., ports: ["3002:3000"], env_file: .env.2, volumes: ["./sessions-2:/app/sessions"] }
 ```
