@@ -2,7 +2,7 @@ import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } fro
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { MessageSquare, Users, Settings, LogOut, Inbox } from "lucide-react";
+import { MessageSquare, Users, Settings, LogOut, Inbox, LayoutDashboard, Tag, ListTree } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app")({
@@ -14,8 +14,11 @@ export const Route = createFileRoute("/_app")({
 });
 
 const nav = [
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/tickets", label: "Atendimentos", icon: Inbox },
   { to: "/contacts", label: "Contatos", icon: Users },
+  { to: "/queues", label: "Filas", icon: ListTree },
+  { to: "/tags", label: "Tags", icon: Tag },
   { to: "/channels", label: "Canais", icon: MessageSquare },
   { to: "/settings", label: "Configurações", icon: Settings },
 ] as const;
