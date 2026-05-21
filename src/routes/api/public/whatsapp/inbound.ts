@@ -63,10 +63,14 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
         }
         if (!ticketId) return new Response("ticket failed", { status: 500 });
 
-        await supabaseAdmin.from("messages").insert({
+        const { error: msgErr } = await supabaseAdmin.from("messages").insert({
           company_id: ch.company_id, ticket_id: ticketId, direction: "inbound",
           body: payload.body ?? null, wa_message_id: payload.waMessageId ?? null,
         });
+        // duplicate (idempotency via unique index) is fine
+        if (msgErr && !/duplicate key/i.test(msgErr.message)) {
+          return new Response("message failed", { status: 500 });
+        }
 
         return new Response("ok");
       },
