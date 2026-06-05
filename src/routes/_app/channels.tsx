@@ -10,7 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { getChannelQr, getChannelStatus, logoutChannel } from "@/lib/channels.functions";
+import {
+  createChannel,
+  deleteChannel,
+  getChannelQr,
+  getChannelStatus,
+  logoutChannel,
+} from "@/lib/channels.functions";
 import { QrCode, LogOut, RefreshCw } from "lucide-react";
 
 export const Route = createFileRoute("/_app/channels")({ component: ChannelsPage });
@@ -18,48 +24,49 @@ export const Route = createFileRoute("/_app/channels")({ component: ChannelsPage
 type Channel = {
   id: string;
   name: string;
-  worker_url: string | null;
-  worker_token: string | null;
+  evolution_instance: string | null;
   status: "disconnected" | "connecting" | "connected";
   phone_number: string | null;
 };
 
 function ChannelsPage() {
   const qc = useQueryClient();
+  const create = useServerFn(createChannel);
+  const remove = useServerFn(deleteChannel);
   const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [token, setToken] = useState("");
+  const [instance, setInstance] = useState("");
+  const [creating, setCreating] = useState(false);
   const [qrFor, setQrFor] = useState<Channel | null>(null);
 
   const { data } = useQuery({
     queryKey: ["channels"],
     queryFn: async (): Promise<Channel[]> => {
-      const { data, error } = await supabase.from("channels").select("*").order("created_at", { ascending: false });
+      const { data, error } = await supabase
+        .from("channels")
+        .select("id, name, evolution_instance, status, phone_number")
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? []) as Channel[];
     },
   });
 
-  async function create(e: React.FormEvent) {
+  async function onCreate(e: React.FormEvent) {
     e.preventDefault();
-    const { data: profile } = await supabase.from("profiles").select("company_id").maybeSingle();
-    if (!profile) return toast.error("Perfil não encontrado");
-    const { error } = await supabase.from("channels").insert({
-      company_id: profile.company_id,
-      name,
-      worker_url: url,
-      worker_token: token,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Canal criado. Configure o worker no VPS com este CHANNEL_ID e WORKER_TOKEN.");
-    setName(""); setUrl(""); setToken("");
-    qc.invalidateQueries({ queryKey: ["channels"] });
+    setCreating(true);
+    try {
+      const r = await create({ data: { name, instance: instance || undefined } });
+      if (!r.ok) return toast.error(r.error);
+      toast.success(`Canal criado (instância: ${r.instance})`);
+      setName(""); setInstance("");
+      qc.invalidateQueries({ queryKey: ["channels"] });
+    } finally { setCreating(false); }
   }
 
-  async function remove(id: string) {
-    if (!confirm("Remover canal?")) return;
-    const { error } = await supabase.from("channels").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+  async function onDelete(id: string) {
+    if (!confirm("Remover canal e excluir a instância na Evolution?")) return;
+    const r = await remove({ data: { channelId: id } });
+    if (!r.ok) return toast.error(r.error ?? "Falha");
+    toast.success("Canal removido");
     qc.invalidateQueries({ queryKey: ["channels"] });
   }
 
@@ -70,15 +77,19 @@ function ChannelsPage() {
         <Card>
           <CardHeader><CardTitle>Novo canal</CardTitle></CardHeader>
           <CardContent>
-            <form onSubmit={create} className="space-y-3">
-              <div className="space-y-1"><Label>Nome</Label><Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Atendimento Principal" /></div>
-              <div className="space-y-1"><Label>URL do worker (VPS)</Label><Input required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://wa.meudominio.com" /></div>
+            <form onSubmit={onCreate} className="space-y-3">
               <div className="space-y-1">
-                <Label>Worker Token (HMAC)</Label>
-                <Input required value={token} onChange={(e) => setToken(e.target.value)} placeholder="cole o mesmo WORKER_TOKEN que vai no .env do worker" />
-                <p className="text-xs text-muted-foreground">Gere com <code>openssl rand -hex 32</code> — esse token autentica o Lovable ↔ worker e assina os webhooks recebidos.</p>
+                <Label>Nome</Label>
+                <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Atendimento Principal" />
               </div>
-              <Button type="submit">Adicionar canal</Button>
+              <div className="space-y-1">
+                <Label>Nome da instância <span className="text-xs text-muted-foreground">(opcional)</span></Label>
+                <Input value={instance} onChange={(e) => setInstance(e.target.value)} placeholder="atendimento-01 (gerado automaticamente se vazio)" pattern="[a-zA-Z0-9_-]+" />
+                <p className="text-xs text-muted-foreground">Letras, números, hífen e underline. Será criada na sua Evolution API.</p>
+              </div>
+              <Button type="submit" disabled={creating}>
+                {creating ? "Criando..." : "Adicionar canal"}
+              </Button>
             </form>
           </CardContent>
         </Card>
@@ -91,9 +102,8 @@ function ChannelsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{c.name}</div>
-                    <div className="mt-1 truncate text-xs text-muted-foreground">{c.worker_url}</div>
+                    <div className="mt-1 truncate text-xs text-muted-foreground">instância: {c.evolution_instance}</div>
                     {c.phone_number && <div className="text-xs">📱 {c.phone_number}</div>}
-                    <div className="mt-1 font-mono text-[10px] text-muted-foreground">ID: {c.id}</div>
                   </div>
                   <Badge variant={c.status === "connected" ? "default" : c.status === "connecting" ? "secondary" : "outline"}>
                     {c.status}
@@ -103,7 +113,7 @@ function ChannelsPage() {
                   <Button size="sm" onClick={() => setQrFor(c)}>
                     <QrCode className="mr-1 h-4 w-4" /> Conectar
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => remove(c.id)}>Remover</Button>
+                  <Button size="sm" variant="outline" onClick={() => onDelete(c.id)}>Remover</Button>
                 </div>
               </div>
             ))}
@@ -129,20 +139,23 @@ function QrPanel({ channel, onClose }: { channel: Channel; onClose: () => void }
   const [qr, setQr] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(channel.status);
   const [err, setErr] = useState<string | null>(null);
-  const [phone, setPhone] = useState<string | null>(channel.phone_number);
 
   useEffect(() => {
     let cancelled = false;
+    let gotQrOnce = false;
+
     async function tick() {
       try {
         const s = await fetchStatus({ data: { channelId: channel.id } });
         if (cancelled) return;
         if (!s.ok) { setErr(s.error ?? "erro"); return; }
-        setStatus(s.status); setPhone(s.phoneNumber); setErr(null);
+        setStatus(s.status); setErr(null);
         qc.invalidateQueries({ queryKey: ["channels"] });
-        if (s.status === "qr" || s.status === "disconnected") {
-          const q = await fetchQr({ data: { channelId: channel.id } });
-          if (!cancelled && q.ok) setQr(q.qr);
+        if (s.status !== "connected") {
+          if (!gotQrOnce) {
+            const q = await fetchQr({ data: { channelId: channel.id } });
+            if (!cancelled && q.ok && q.qr) { setQr(q.qr); gotQrOnce = true; }
+          }
         } else {
           setQr(null);
         }
@@ -157,9 +170,9 @@ function QrPanel({ channel, onClose }: { channel: Channel; onClose: () => void }
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <Badge variant={status === "connected" ? "default" : "secondary"}>{status}</Badge>
-        {phone && <span className="text-sm">📱 {phone}</span>}
+        <span className="text-xs text-muted-foreground">{channel.evolution_instance}</span>
       </div>
-      {err && <p className="rounded bg-destructive/10 p-2 text-xs text-destructive">Worker: {err}</p>}
+      {err && <p className="rounded bg-destructive/10 p-2 text-xs text-destructive">Evolution: {err}</p>}
       {status === "connected" ? (
         <div className="space-y-3 text-center">
           <p className="text-sm">Conectado com sucesso.</p>
@@ -180,7 +193,7 @@ function QrPanel({ channel, onClose }: { channel: Channel; onClose: () => void }
       ) : (
         <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
           <RefreshCw className="h-6 w-6 animate-spin" />
-          <p className="text-sm">Aguardando QR do worker…</p>
+          <p className="text-sm">Solicitando QR à Evolution…</p>
         </div>
       )}
     </div>
