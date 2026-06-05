@@ -27,18 +27,25 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        console.log("[whatsapp/inbound] hit", { ua: request.headers.get("user-agent") });
+
         const apiKey = request.headers.get("apikey");
         if (!apiKey || apiKey !== process.env.EVOLUTION_API_KEY) {
+          console.warn("[whatsapp/inbound] unauthorized", { hasKey: !!apiKey });
           return new Response("unauthorized", { status: 401 });
         }
 
         let payload: any;
-        try { payload = await request.json(); } catch { return new Response("bad json", { status: 400 }); }
+        try { payload = await request.json(); } catch {
+          console.warn("[whatsapp/inbound] bad json");
+          return new Response("bad json", { status: 400 });
+        }
 
         const event = String(payload.event ?? "").toLowerCase();
-        if (event !== "messages.upsert") return new Response("ignored");
-
         const instance = String(payload.instance ?? "");
+        console.log("[whatsapp/inbound] payload", { event, instance });
+
+        if (event !== "messages.upsert") return new Response("ignored");
         if (!instance) return new Response("missing instance", { status: 400 });
 
         const { data: ch } = await supabaseAdmin
@@ -46,7 +53,11 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           .select("id, company_id")
           .eq("evolution_instance", instance)
           .single();
-        if (!ch) return new Response("unknown instance", { status: 404 });
+        if (!ch) {
+          console.warn("[whatsapp/inbound] unknown instance", { instance });
+          return new Response("unknown instance", { status: 404 });
+        }
+        console.log("[whatsapp/inbound] channel matched", { channelId: ch.id });
 
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
         for (const item of items) {
