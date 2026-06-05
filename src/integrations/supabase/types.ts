@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           company_id: string
           created_at: string
+          evolution_instance: string | null
           id: string
           last_seen_at: string | null
           name: string
@@ -30,6 +31,7 @@ export type Database = {
         Insert: {
           company_id: string
           created_at?: string
+          evolution_instance?: string | null
           id?: string
           last_seen_at?: string | null
           name: string
@@ -42,6 +44,7 @@ export type Database = {
         Update: {
           company_id?: string
           created_at?: string
+          evolution_instance?: string | null
           id?: string
           last_seen_at?: string | null
           name?: string
