@@ -27,18 +27,25 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        console.log("[whatsapp/inbound] hit", { ua: request.headers.get("user-agent") });
+
         const apiKey = request.headers.get("apikey");
         if (!apiKey || apiKey !== process.env.EVOLUTION_API_KEY) {
+          console.warn("[whatsapp/inbound] unauthorized", { hasKey: !!apiKey });
           return new Response("unauthorized", { status: 401 });
         }
 
         let payload: any;
-        try { payload = await request.json(); } catch { return new Response("bad json", { status: 400 }); }
+        try { payload = await request.json(); } catch {
+          console.warn("[whatsapp/inbound] bad json");
+          return new Response("bad json", { status: 400 });
+        }
 
         const event = String(payload.event ?? "").toLowerCase();
-        if (event !== "messages.upsert") return new Response("ignored");
-
         const instance = String(payload.instance ?? "");
+        console.log("[whatsapp/inbound] payload", { event, instance });
+
+        if (event !== "messages.upsert") return new Response("ignored");
         if (!instance) return new Response("missing instance", { status: 400 });
 
         const { data: ch } = await supabaseAdmin
@@ -46,14 +53,23 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           .select("id, company_id")
           .eq("evolution_instance", instance)
           .single();
-        if (!ch) return new Response("unknown instance", { status: 404 });
+        if (!ch) {
+          console.warn("[whatsapp/inbound] unknown instance", { instance });
+          return new Response("unknown instance", { status: 404 });
+        }
+        console.log("[whatsapp/inbound] channel matched", { channelId: ch.id });
 
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
+        console.log("[whatsapp/inbound] items", { count: items.length });
+        let processed = 0;
         for (const item of items) {
-          if (!item?.key) continue;
-          if (item.key.fromMe) continue;
+          if (!item?.key) { console.log("[whatsapp/inbound] skip: no key"); continue; }
+          if (item.key.fromMe) { console.log("[whatsapp/inbound] skip: fromMe"); continue; }
           const jid: string = item.key.remoteJid ?? "";
-          if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") continue;
+          if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") {
+            console.log("[whatsapp/inbound] skip: jid", { jid });
+            continue;
+          }
           const waId = jid.split("@")[0];
           const text = extractText(item.message) ?? "[mídia]";
           const pushName: string | null = item.pushName ?? null;
@@ -112,10 +128,14 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
             wa_message_id: msgId,
           });
           if (msgErr && !/duplicate key/i.test(msgErr.message)) {
-            console.error("insert message failed", msgErr);
+            console.error("[whatsapp/inbound] insert message failed", msgErr);
+          } else {
+            processed++;
+            console.log("[whatsapp/inbound] message stored", { ticketId, waId });
           }
         }
 
+        console.log("[whatsapp/inbound] done", { processed });
         return new Response("ok");
       },
     },
