@@ -1,67 +1,67 @@
-## Próximos passos — Fase 2 e Worker Baileys
+## O que muda
 
-A Fase 1 (schema, auth, tickets, contatos, canais, webhook inbound, server function de envio) já está no ar. Agora vou entregar **o pacote do worker para o VPS** + **melhorias na UI** para o fluxo ficar utilizável de ponta a ponta.
+Hoje o sistema espera um worker rodando no seu VPS (Baileys + Express). Vamos remover essa dependência e falar **direto com a Evolution API** que você já subiu em `https://apiwp.upfive7.com.br`.
 
-### 1. Pacote do Worker Baileys (entregue como arquivos prontos no repo, pasta `worker/`)
+A Evolution faz tudo o que o worker fazia (QR, envio, recebimento via webhook), então você não precisa subir mais nada no VPS — só a Evolution já é suficiente.
 
+## Passos
+
+### 1. Guardar credenciais da Evolution
+Salvar como secrets do backend (servidor):
+- `EVOLUTION_URL` = `https://apiwp.upfive7.com.br`
+- `EVOLUTION_API_KEY` = `e5cs9gjxyzz8un1ffyjz9euel3b2v88c`
+
+### 2. Banco — ajustar tabela `channels`
+- Adicionar coluna `evolution_instance text` (nome da instância na Evolution, ex: `atendimento-01`)
+- Tornar `worker_url` e `worker_token` nullable (não vamos mais usar)
+
+### 3. Backend — reescrever as funções para chamar a Evolution
+
+**`src/lib/channels.functions.ts`** (substitui as chamadas ao worker):
+- `createChannel` (novo): cria registro no banco + faz `POST /instance/create` na Evolution com:
+  - `instanceName`, `integration: "WHATSAPP-BAILEYS"`, `qrcode: true`
+  - webhook apontando para `https://crmup.lovable.app/api/public/whatsapp/inbound`
+  - eventos: `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
+- `getChannelStatus` → `GET /instance/connectionState/{instance}`
+- `getChannelQr` → `GET /instance/connect/{instance}` (retorna base64 do QR)
+- `logoutChannel` → `DELETE /instance/logout/{instance}`
+- `deleteChannel` → `DELETE /instance/delete/{instance}` + remove do banco
+
+**`src/lib/whatsapp.functions.ts`** (envio):
+- Trocar `POST {worker}/send` por `POST {EVOLUTION_URL}/message/sendText/{instance}` com header `apikey` e body `{ number, text }`
+
+### 4. Webhook inbound — `src/routes/api/public/whatsapp/inbound.ts`
+A Evolution manda payload assim:
+```json
+{ "event": "messages.upsert", "instance": "atendimento-01",
+  "data": { "key": { "remoteJid": "...", "fromMe": false, "id": "..." },
+            "pushName": "...", "message": { "conversation": "oi" } } }
 ```
-worker/
-├── server.js          # Express + Baileys + webhook outbound
-├── package.json
-├── Dockerfile
-├── docker-compose.yml
-├── .env.example
-└── README.md          # passo a passo de deploy no VPS
-```
+- Autenticar pelo header `apikey` (compara com `EVOLUTION_API_KEY`)
+- Localizar o canal pelo `instance` (campo `evolution_instance`)
+- Ignorar `fromMe: true` e grupos (`@g.us`)
+- Extrair texto de `conversation` / `extendedTextMessage.text` / `imageMessage.caption`
+- Upsert de contato + ticket + mensagem (mesma lógica de hoje)
 
-Endpoints do worker:
-- `GET  /qr`      → retorna QR code (base64/png) para parear
-- `GET  /status`  → `connected | disconnected | qr`
-- `POST /send`    → `{ to, body, mediaUrl? }` (autenticado via header `X-Token`)
-- `POST /logout`  → encerra sessão
-- **Outbound**: ao receber mensagem, faz `POST` para `{LOVABLE_URL}/api/public/whatsapp/inbound` com header `X-Signature` (HMAC SHA256 do body usando `HMAC_SECRET`)
+### 5. Frontend — `src/routes/_app/channels.tsx`
+Formulário "Novo canal" simplifica para:
+- **Nome** (label amigável, ex: "Atendimento Principal")
+- **Nome da instância** (slug que vai pra Evolution, ex: `atendimento-01`) — ou botão "gerar automaticamente"
 
-Variáveis do worker (`.env`):
-- `PORT`, `LOVABLE_URL`, `HMAC_SECRET`, `WORKER_TOKEN`, `CHANNEL_ID`, `COMPANY_ID`
+Os campos **URL do worker** e **Worker Token** somem da tela.
 
-Sessão Baileys persistida em volume Docker (`./sessions:/app/sessions`).
+### 6. Limpeza
+- Apagar a pasta `worker/` inteira (não precisa mais de VPS com Docker)
+- Atualizar `.lovable/plan.md`
 
-### 2. Melhorias na UI (Lovable)
+## Como fica pra você usar
 
-- **Página `/channels`**: botão "Conectar" → busca `/qr` do worker e exibe o QR; polling de `/status` a cada 3s; mostra número conectado e botão "Desconectar".
-- **Página `/tickets`**: 
-  - Filtros por status (open / pending / closed) e fila.
-  - Botão "Resolver" no header da conversa.
-  - Indicador de não lidas (badge no item da lista).
-  - Auto-scroll para última mensagem.
-- **Página `/contacts`**: busca por nome/telefone + botão "Iniciar conversa".
-- **Página `/queues`** (nova): CRUD de filas (admin).
-- **Página `/tags`** (nova): CRUD de tags + aplicar tag em ticket.
-- **Página `/dashboard`** (nova, rota `/`): cards com tickets abertos, mensagens hoje, contatos novos, gráfico simples.
+1. Eu peço os 2 secrets (`EVOLUTION_URL`, `EVOLUTION_API_KEY`) — você cola.
+2. Você vai em **Canais → Novo canal**, dá um nome, e o Lovable cria a instância na sua Evolution automaticamente.
+3. Clica em **Conectar** → aparece o QR → escaneia no celular.
+4. Mensagens recebidas caem em **Tickets** em tempo real (a Evolution chama o webhook do Lovable).
+5. Pra mandar mensagem, é só responder no ticket — o Lovable chama `/message/sendText` na Evolution.
 
-### 3. Fluxo de teste end-to-end
+**Zero configuração no VPS além da Evolution que você já tem rodando.**
 
-1. Usuário faz signup → vira admin da própria empresa.
-2. Vai em `/channels` → cria canal com `worker_url` e `worker_token`.
-3. Sobe worker no VPS (Docker) com `CHANNEL_ID` correspondente.
-4. Clica "Conectar" → escaneia QR no celular.
-5. Mensagem recebida no WhatsApp → worker → webhook Lovable → aparece em `/tickets` em tempo real.
-6. Responde pela UI → server function → POST no worker → Baileys envia.
-
-### Detalhes técnicos
-
-- Worker em Node 20, `@whiskeysockets/baileys` mais recente, `express`, `pino`, `qrcode`.
-- HMAC: `crypto.createHmac('sha256', secret).update(rawBody).digest('hex')` — comparação `timingSafeEqual` dos dois lados.
-- Idempotência: `messages.wa_message_id UNIQUE` por empresa para evitar duplicatas em reenvios do webhook.
-- Worker mono-canal (1 container = 1 número). Multi-número = vários containers com `CHANNEL_ID` diferentes.
-
-### O que NÃO entra nesta fase
-
-- Upload de mídia (áudio/imagem) — fica para Fase 3.
-- Chatbot / fluxos automáticos.
-- Relatórios avançados.
-- Campanhas em massa.
-
-### Pergunta antes de começar
-
-Quer que eu entregue tudo isso de uma vez (worker + todas as páginas novas), ou prefere fatiado — primeiro o **worker + QR funcionando em `/channels`** (para você já testar a conexão real), e depois filas/tags/dashboard?
+Posso seguir?
