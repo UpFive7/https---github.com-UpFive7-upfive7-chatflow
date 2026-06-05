@@ -60,11 +60,16 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
         console.log("[whatsapp/inbound] channel matched", { channelId: ch.id });
 
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
+        console.log("[whatsapp/inbound] items", { count: items.length });
+        let processed = 0;
         for (const item of items) {
-          if (!item?.key) continue;
-          if (item.key.fromMe) continue;
+          if (!item?.key) { console.log("[whatsapp/inbound] skip: no key"); continue; }
+          if (item.key.fromMe) { console.log("[whatsapp/inbound] skip: fromMe"); continue; }
           const jid: string = item.key.remoteJid ?? "";
-          if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") continue;
+          if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") {
+            console.log("[whatsapp/inbound] skip: jid", { jid });
+            continue;
+          }
           const waId = jid.split("@")[0];
           const text = extractText(item.message) ?? "[mídia]";
           const pushName: string | null = item.pushName ?? null;
