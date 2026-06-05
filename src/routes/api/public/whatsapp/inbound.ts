@@ -128,10 +128,14 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
             wa_message_id: msgId,
           });
           if (msgErr && !/duplicate key/i.test(msgErr.message)) {
-            console.error("insert message failed", msgErr);
+            console.error("[whatsapp/inbound] insert message failed", msgErr);
+          } else {
+            processed++;
+            console.log("[whatsapp/inbound] message stored", { ticketId, waId });
           }
         }
 
+        console.log("[whatsapp/inbound] done", { processed });
         return new Response("ok");
       },
     },
