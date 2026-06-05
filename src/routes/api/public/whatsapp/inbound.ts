@@ -1,75 +1,119 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createHmac, timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-// Worker posts: { channelId, waId, name?, phone?, body, waMessageId, timestamp }
-// Header: X-Signature = hex(hmac_sha256(workerToken, rawBody))
+// Evolution API v2 webhook payload:
+// { event: "messages.upsert", instance: "<instanceName>",
+//   data: { key:{remoteJid, fromMe, id}, pushName, message:{conversation|...}, messageTimestamp } }
+// Auth: header `apikey` = EVOLUTION_API_KEY (global)
+
+function extractText(message: any): string | null {
+  if (!message) return null;
+  return (
+    message.conversation ||
+    message.extendedTextMessage?.text ||
+    message.imageMessage?.caption ||
+    message.videoMessage?.caption ||
+    message.documentMessage?.caption ||
+    (message.audioMessage ? "[áudio]" : null) ||
+    (message.imageMessage ? "[imagem]" : null) ||
+    (message.videoMessage ? "[vídeo]" : null) ||
+    (message.documentMessage ? "[documento]" : null) ||
+    (message.stickerMessage ? "[sticker]" : null) ||
+    null
+  );
+}
+
 export const Route = createFileRoute("/api/public/whatsapp/inbound")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const raw = await request.text();
-        const sig = request.headers.get("x-signature") ?? "";
-        let payload: any;
-        try { payload = JSON.parse(raw); } catch { return new Response("bad json", { status: 400 }); }
+        const apiKey = request.headers.get("apikey");
+        if (!apiKey || apiKey !== process.env.EVOLUTION_API_KEY) {
+          return new Response("unauthorized", { status: 401 });
+        }
 
-        const channelId = String(payload.channelId ?? "");
-        if (!channelId) return new Response("missing channelId", { status: 400 });
+        let payload: any;
+        try { payload = await request.json(); } catch { return new Response("bad json", { status: 400 }); }
+
+        const event = String(payload.event ?? "").toLowerCase();
+        if (event !== "messages.upsert") return new Response("ignored");
+
+        const instance = String(payload.instance ?? "");
+        if (!instance) return new Response("missing instance", { status: 400 });
 
         const { data: ch } = await supabaseAdmin
           .from("channels")
-          .select("id, company_id, worker_token")
-          .eq("id", channelId).single();
-        if (!ch?.worker_token) return new Response("unknown channel", { status: 404 });
+          .select("id, company_id")
+          .eq("evolution_instance", instance)
+          .single();
+        if (!ch) return new Response("unknown instance", { status: 404 });
 
-        const expected = createHmac("sha256", ch.worker_token).update(raw).digest("hex");
-        try {
-          if (!timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"))) {
-            return new Response("invalid signature", { status: 401 });
+        const items = Array.isArray(payload.data) ? payload.data : [payload.data];
+        for (const item of items) {
+          if (!item?.key) continue;
+          if (item.key.fromMe) continue;
+          const jid: string = item.key.remoteJid ?? "";
+          if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") continue;
+          const waId = jid.split("@")[0];
+          const text = extractText(item.message) ?? "[mídia]";
+          const pushName: string | null = item.pushName ?? null;
+
+          const { data: contact } = await supabaseAdmin
+            .from("contacts")
+            .upsert({
+              company_id: ch.company_id,
+              wa_id: waId,
+              phone: waId,
+              name: pushName,
+            }, { onConflict: "company_id,wa_id" })
+            .select("id")
+            .single();
+          if (!contact) continue;
+
+          const { data: existing } = await supabaseAdmin
+            .from("tickets")
+            .select("id, unread_count")
+            .eq("company_id", ch.company_id)
+            .eq("contact_id", contact.id)
+            .neq("status", "closed")
+            .maybeSingle();
+
+          let ticketId = existing?.id;
+          if (!ticketId) {
+            const { data: t } = await supabaseAdmin
+              .from("tickets")
+              .insert({
+                company_id: ch.company_id,
+                contact_id: contact.id,
+                channel_id: ch.id,
+                status: "open",
+                unread_count: 1,
+              })
+              .select("id")
+              .single();
+            ticketId = t?.id;
+          } else {
+            await supabaseAdmin
+              .from("tickets")
+              .update({
+                unread_count: (existing!.unread_count ?? 0) + 1,
+                last_message_at: new Date().toISOString(),
+              })
+              .eq("id", ticketId);
           }
-        } catch { return new Response("invalid signature", { status: 401 }); }
+          if (!ticketId) continue;
 
-        const waId = String(payload.waId ?? "");
-        if (!waId) return new Response("missing waId", { status: 400 });
-
-        // Upsert contact
-        const { data: contact } = await supabaseAdmin
-          .from("contacts")
-          .upsert({
-            company_id: ch.company_id, wa_id: waId,
-            phone: payload.phone ?? null, name: payload.name ?? null,
-          }, { onConflict: "company_id,wa_id" })
-          .select("id").single();
-        if (!contact) return new Response("contact failed", { status: 500 });
-
-        // Find or create open ticket
-        const { data: existing } = await supabaseAdmin
-          .from("tickets").select("id, unread_count")
-          .eq("company_id", ch.company_id).eq("contact_id", contact.id)
-          .neq("status", "closed").maybeSingle();
-
-        let ticketId = existing?.id;
-        if (!ticketId) {
-          const { data: t } = await supabaseAdmin.from("tickets").insert({
-            company_id: ch.company_id, contact_id: contact.id, channel_id: ch.id,
-            status: "open", unread_count: 1,
-          }).select("id").single();
-          ticketId = t?.id;
-        } else {
-          await supabaseAdmin.from("tickets").update({
-            unread_count: (existing!.unread_count ?? 0) + 1,
-            last_message_at: new Date().toISOString(),
-          }).eq("id", ticketId);
-        }
-        if (!ticketId) return new Response("ticket failed", { status: 500 });
-
-        const { error: msgErr } = await supabaseAdmin.from("messages").insert({
-          company_id: ch.company_id, ticket_id: ticketId, direction: "inbound",
-          body: payload.body ?? null, wa_message_id: payload.waMessageId ?? null,
-        });
-        // duplicate (idempotency via unique index) is fine
-        if (msgErr && !/duplicate key/i.test(msgErr.message)) {
-          return new Response("message failed", { status: 500 });
+          const msgId = item.key.id ?? null;
+          const { error: msgErr } = await supabaseAdmin.from("messages").insert({
+            company_id: ch.company_id,
+            ticket_id: ticketId,
+            direction: "inbound",
+            body: text,
+            wa_message_id: msgId,
+          });
+          if (msgErr && !/duplicate key/i.test(msgErr.message)) {
+            console.error("insert message failed", msgErr);
+          }
         }
 
         return new Response("ok");
