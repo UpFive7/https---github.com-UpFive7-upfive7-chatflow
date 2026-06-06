@@ -3,6 +3,15 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Evolution GO client (https://github.com/EvolutionAPI/evolution-go)
+//
+// Auth model:
+//   - Global apikey (EVOLUTION_API_KEY)  → create / delete / list instances
+//   - Per-instance token (channels.evolution_token)
+//     → connect / qr / status / logout / send/* (sent as `apikey` header)
+// ─────────────────────────────────────────────────────────────────────────────
+
 function evoEnv() {
   const url = process.env.EVOLUTION_URL?.replace(/\/$/, "");
   const key = process.env.EVOLUTION_API_KEY;
@@ -10,13 +19,13 @@ function evoEnv() {
   return { url, key };
 }
 
-async function evo(path: string, init?: RequestInit) {
-  const { url, key } = evoEnv();
+async function evo(path: string, apikey: string, init?: RequestInit) {
+  const { url } = evoEnv();
   const r = await fetch(`${url}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      apikey: key,
+      apikey,
       ...(init?.headers ?? {}),
     },
   });
@@ -25,6 +34,9 @@ async function evo(path: string, init?: RequestInit) {
   try { json = body ? JSON.parse(body) : null; } catch {}
   return { ok: r.ok, status: r.status, json, body };
 }
+
+const evoGlobal = (path: string, init?: RequestInit) => evo(path, evoEnv().key, init);
+const evoInstance = (path: string, token: string, init?: RequestInit) => evo(path, token, init);
 
 async function getCompanyId(supabase: any): Promise<string> {
   const { data } = await supabase.from("profiles").select("company_id").maybeSingle();
@@ -35,19 +47,13 @@ async function getCompanyId(supabase: any): Promise<string> {
 async function loadChannel(channelId: string, companyId: string) {
   const { data, error } = await supabaseAdmin
     .from("channels")
-    .select("id, company_id, evolution_instance")
+    .select("id, company_id, evolution_instance, evolution_instance_id, evolution_token")
     .eq("id", channelId)
     .single();
   if (error || !data) throw new Error("Canal não encontrado");
   if (data.company_id !== companyId) throw new Error("Acesso negado");
-  if (!data.evolution_instance) throw new Error("Canal sem instância Evolution");
+  if (!data.evolution_token) throw new Error("Canal sem token Evolution");
   return data;
-}
-
-function mapState(s?: string): "disconnected" | "connecting" | "connected" {
-  if (s === "open") return "connected";
-  if (s === "connecting") return "connecting";
-  return "disconnected";
 }
 
 function siteUrl() {
@@ -58,6 +64,18 @@ const slugify = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "canal";
 
+function randSuffix() { return Math.random().toString(36).slice(2, 8); }
+
+function mapState(s?: { Connected?: boolean; LoggedIn?: boolean } | any): "disconnected" | "connecting" | "connected" {
+  if (!s) return "disconnected";
+  if (s.Connected && s.LoggedIn) return "connected";
+  if (s.Connected || s.LoggedIn) return "connecting";
+  return "disconnected";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// createChannel
+// ─────────────────────────────────────────────────────────────────────────────
 export const createChannel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({
@@ -66,45 +84,49 @@ export const createChannel = createServerFn({ method: "POST" })
   }).parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase);
-    const instance = data.instance ?? `${slugify(data.name)}-${Math.random().toString(36).slice(2, 6)}`;
+    const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
+    const token = `${instanceName}-${randSuffix()}${randSuffix()}`;
 
-    const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound`;
-    const create = await evo("/instance/create", {
+    const create = await evoGlobal("/instance/create", {
       method: "POST",
-      body: JSON.stringify({
-        instanceName: instance,
-        integration: "WHATSAPP-BAILEYS",
-        qrcode: true,
-        webhook: {
-          url: webhookUrl,
-          byEvents: false,
-          base64: true,
-          events: ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
-        },
-      }),
+      body: JSON.stringify({ name: instanceName, token }),
     });
     if (!create.ok) {
       return { ok: false as const, error: `Evolution ${create.status}: ${create.body.slice(0, 200)}` };
     }
+    const instanceId: string | undefined = create.json?.data?.id;
+
+    // register webhook + events
+    const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(token)}`;
+    await evoInstance("/instance/connect", token, {
+      method: "POST",
+      body: JSON.stringify({
+        webhookUrl,
+        subscribe: ["MESSAGE", "CONNECTION", "QRCODE"],
+        immediate: true,
+      }),
+    });
 
     const { data: inserted, error } = await supabaseAdmin
       .from("channels")
       .insert({
         company_id: companyId,
         name: data.name,
-        evolution_instance: instance,
-        status: "disconnected",
+        evolution_instance: instanceName,
+        evolution_instance_id: instanceId ?? null,
+        evolution_token: token,
+        status: "connecting",
       })
       .select("id")
       .single();
     if (error) {
-      // rollback Evolution side
-      await evo(`/instance/delete/${instance}`, { method: "DELETE" });
+      if (instanceId) await evoGlobal(`/instance/delete/${instanceId}`, { method: "DELETE" });
       return { ok: false as const, error: error.message };
     }
-    return { ok: true as const, channelId: inserted.id, instance };
+    return { ok: true as const, channelId: inserted.id, instance: instanceName };
   });
 
+// ─────────────────────────────────────────────────────────────────────────────
 const idSchema = z.object({ channelId: z.string().uuid() });
 
 export const getChannelStatus = createServerFn({ method: "POST" })
@@ -113,15 +135,19 @@ export const getChannelStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase);
     const ch = await loadChannel(data.channelId, companyId);
-    const r = await evo(`/instance/connectionState/${ch.evolution_instance}`);
-    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}` };
-    const state = r.json?.instance?.state ?? r.json?.state;
-    const dbStatus = mapState(state);
+    const r = await evoInstance("/instance/status", ch.evolution_token!);
+    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${r.body.slice(0, 150)}` };
+    const raw = r.json?.data ?? {};
+    const dbStatus = mapState(raw);
     await supabaseAdmin
       .from("channels")
-      .update({ status: dbStatus, last_seen_at: new Date().toISOString() })
+      .update({
+        status: dbStatus,
+        last_seen_at: new Date().toISOString(),
+        phone_number: raw?.Name ?? undefined,
+      })
       .eq("id", ch.id);
-    return { ok: true as const, status: dbStatus, rawState: state ?? null };
+    return { ok: true as const, status: dbStatus, name: raw?.Name ?? null };
   });
 
 export const getChannelQr = createServerFn({ method: "POST" })
@@ -130,11 +156,23 @@ export const getChannelQr = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase);
     const ch = await loadChannel(data.channelId, companyId);
-    const r = await evo(`/instance/connect/${ch.evolution_instance}`);
-    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}` };
-    let qr: string | null = r.json?.base64 ?? null;
+
+    // ensure webhook + subscription are set (idempotent)
+    const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(ch.evolution_token!)}`;
+    await evoInstance("/instance/connect", ch.evolution_token!, {
+      method: "POST",
+      body: JSON.stringify({
+        webhookUrl,
+        subscribe: ["MESSAGE", "CONNECTION", "QRCODE"],
+        immediate: true,
+      }),
+    });
+
+    const r = await evoInstance("/instance/qr", ch.evolution_token!);
+    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${r.body.slice(0, 150)}` };
+    let qr: string | null = r.json?.data?.Qrcode ?? r.json?.data?.qrcode ?? null;
     if (qr && !qr.startsWith("data:")) qr = `data:image/png;base64,${qr}`;
-    return { ok: true as const, qr, pairingCode: r.json?.pairingCode ?? null };
+    return { ok: true as const, qr };
   });
 
 export const logoutChannel = createServerFn({ method: "POST" })
@@ -143,7 +181,7 @@ export const logoutChannel = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase);
     const ch = await loadChannel(data.channelId, companyId);
-    const r = await evo(`/instance/logout/${ch.evolution_instance}`, { method: "DELETE" });
+    const r = await evoInstance("/instance/logout", ch.evolution_token!, { method: "DELETE" });
     await supabaseAdmin
       .from("channels")
       .update({ status: "disconnected", phone_number: null })
@@ -158,13 +196,15 @@ export const deleteChannel = createServerFn({ method: "POST" })
     const companyId = await getCompanyId(context.supabase);
     const { data: ch } = await supabaseAdmin
       .from("channels")
-      .select("id, company_id, evolution_instance")
+      .select("id, company_id, evolution_instance_id, evolution_token")
       .eq("id", data.channelId)
       .single();
     if (!ch || ch.company_id !== companyId) return { ok: false as const, error: "Acesso negado" };
-    if (ch.evolution_instance) {
-      await evo(`/instance/logout/${ch.evolution_instance}`, { method: "DELETE" });
-      await evo(`/instance/delete/${ch.evolution_instance}`, { method: "DELETE" });
+    if (ch.evolution_token) {
+      await evoInstance("/instance/logout", ch.evolution_token, { method: "DELETE" }).catch(() => {});
+    }
+    if (ch.evolution_instance_id) {
+      await evoGlobal(`/instance/delete/${ch.evolution_instance_id}`, { method: "DELETE" }).catch(() => {});
     }
     const { error } = await supabaseAdmin.from("channels").delete().eq("id", ch.id);
     if (error) return { ok: false as const, error: error.message };

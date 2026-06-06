@@ -19,6 +19,8 @@ export type Database = {
           company_id: string
           created_at: string
           evolution_instance: string | null
+          evolution_instance_id: string | null
+          evolution_token: string | null
           id: string
           last_seen_at: string | null
           name: string
@@ -32,6 +34,8 @@ export type Database = {
           company_id: string
           created_at?: string
           evolution_instance?: string | null
+          evolution_instance_id?: string | null
+          evolution_token?: string | null
           id?: string
           last_seen_at?: string | null
           name: string
@@ -45,6 +49,8 @@ export type Database = {
           company_id?: string
           created_at?: string
           evolution_instance?: string | null
+          evolution_instance_id?: string | null
+          evolution_token?: string | null
           id?: string
           last_seen_at?: string | null
           name?: string

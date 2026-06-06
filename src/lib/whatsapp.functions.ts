@@ -21,14 +21,14 @@ export const sendWhatsappMessage = createServerFn({ method: "POST" })
       .single();
     if (tErr || !ticket) return { ok: false as const, error: "Ticket não encontrado" };
 
-    let instance: string | null = null;
+    let instanceToken: string | null = null;
     if (ticket.channel_id) {
       const { data: ch } = await supabaseAdmin
         .from("channels")
-        .select("evolution_instance")
+        .select("evolution_token")
         .eq("id", ticket.channel_id)
         .single();
-      instance = ch?.evolution_instance ?? null;
+      instanceToken = ch?.evolution_token ?? null;
     }
 
     const { data: inserted, error: mErr } = await supabaseAdmin
@@ -51,17 +51,16 @@ export const sendWhatsappMessage = createServerFn({ method: "POST" })
 
     const waId = (ticket as unknown as { contacts: { wa_id: string } }).contacts?.wa_id;
     const evoUrl = process.env.EVOLUTION_URL?.replace(/\/$/, "");
-    const evoKey = process.env.EVOLUTION_API_KEY;
 
-    if (instance && waId && evoUrl && evoKey) {
+    if (instanceToken && waId && evoUrl) {
       try {
-        const r = await fetch(`${evoUrl}/message/sendText/${instance}`, {
+        const r = await fetch(`${evoUrl}/send/text`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", apikey: evoKey },
+          headers: { "Content-Type": "application/json", apikey: instanceToken },
           body: JSON.stringify({ number: waId, text: data.body }),
         });
         if (!r.ok) {
-          console.error("Evolution sendText falhou", r.status, await r.text().catch(() => ""));
+          console.error("Evolution /send/text falhou", r.status, await r.text().catch(() => ""));
           return { ok: true as const, warning: "Mensagem salva, mas Evolution retornou erro" };
         }
       } catch (e) {
@@ -72,3 +71,4 @@ export const sendWhatsappMessage = createServerFn({ method: "POST" })
 
     return { ok: true as const, messageId: inserted.id };
   });
+
