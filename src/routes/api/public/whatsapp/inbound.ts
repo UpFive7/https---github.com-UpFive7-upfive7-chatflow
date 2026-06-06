@@ -1,78 +1,114 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-// Evolution API v2 webhook payload:
-// { event: "messages.upsert", instance: "<instanceName>",
-//   data: { key:{remoteJid, fromMe, id}, pushName, message:{conversation|...}, messageTimestamp } }
-// Auth: header `apikey` = EVOLUTION_API_KEY (global)
+// ─────────────────────────────────────────────────────────────────────────────
+// Evolution GO webhook receiver.
+// URL: /api/public/whatsapp/inbound?token=<instance_token>
+//
+// Auth: the per-instance token is in the query string (the URL itself is the
+// shared secret created when we provisioned the instance).
+//
+// Payload (Evolution GO, simplified):
+//   { event: "MESSAGE" | "CONNECTION" | "QRCODE",
+//     instance: "<name>",
+//     data: {  // for MESSAGE
+//       Info: { Chat: "<jid>", IsFromMe: bool, PushName: "...", ID: "...", Timestamp: 0 },
+//       Message: { Conversation, ExtendedTextMessage:{Text}, ImageMessage:{Caption}, ... }
+//     }
+//   }
+// ─────────────────────────────────────────────────────────────────────────────
 
-function extractText(message: any): string | null {
-  if (!message) return null;
+function extractText(msg: any): string | null {
+  if (!msg) return null;
   return (
-    message.conversation ||
-    message.extendedTextMessage?.text ||
-    message.imageMessage?.caption ||
-    message.videoMessage?.caption ||
-    message.documentMessage?.caption ||
-    (message.audioMessage ? "[áudio]" : null) ||
-    (message.imageMessage ? "[imagem]" : null) ||
-    (message.videoMessage ? "[vídeo]" : null) ||
-    (message.documentMessage ? "[documento]" : null) ||
-    (message.stickerMessage ? "[sticker]" : null) ||
+    msg.Conversation ||
+    msg.conversation ||
+    msg.ExtendedTextMessage?.Text ||
+    msg.extendedTextMessage?.text ||
+    msg.ImageMessage?.Caption ||
+    msg.imageMessage?.caption ||
+    msg.VideoMessage?.Caption ||
+    msg.videoMessage?.caption ||
+    msg.DocumentMessage?.Caption ||
+    msg.documentMessage?.caption ||
+    (msg.AudioMessage || msg.audioMessage ? "[áudio]" : null) ||
+    (msg.ImageMessage || msg.imageMessage ? "[imagem]" : null) ||
+    (msg.VideoMessage || msg.videoMessage ? "[vídeo]" : null) ||
+    (msg.DocumentMessage || msg.documentMessage ? "[documento]" : null) ||
+    (msg.StickerMessage || msg.stickerMessage ? "[sticker]" : null) ||
     null
   );
+}
+
+function pick<T = any>(o: any, ...keys: string[]): T | undefined {
+  for (const k of keys) if (o && o[k] !== undefined) return o[k];
+  return undefined;
 }
 
 export const Route = createFileRoute("/api/public/whatsapp/inbound")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        console.log("[whatsapp/inbound] hit", { ua: request.headers.get("user-agent") });
+        const url = new URL(request.url);
+        const token = url.searchParams.get("token");
+        console.log("[whatsapp/inbound] hit", { hasToken: !!token, ua: request.headers.get("user-agent") });
 
-        const apiKey = request.headers.get("apikey");
-        if (!apiKey || apiKey !== process.env.EVOLUTION_API_KEY) {
-          console.warn("[whatsapp/inbound] unauthorized", { hasKey: !!apiKey });
+        if (!token) return new Response("missing token", { status: 401 });
+
+        const { data: ch } = await supabaseAdmin
+          .from("channels")
+          .select("id, company_id, evolution_instance")
+          .eq("evolution_token", token)
+          .maybeSingle();
+        if (!ch) {
+          console.warn("[whatsapp/inbound] unknown token");
           return new Response("unauthorized", { status: 401 });
         }
 
         let payload: any;
         try { payload = await request.json(); } catch {
-          console.warn("[whatsapp/inbound] bad json");
           return new Response("bad json", { status: 400 });
         }
 
-        const event = String(payload.event ?? "").toLowerCase();
-        const instance = String(payload.instance ?? "");
-        console.log("[whatsapp/inbound] payload", { event, instance });
+        const event = String(payload.event ?? "").toUpperCase();
+        console.log("[whatsapp/inbound] event", { event, channelId: ch.id });
 
-        if (event !== "messages.upsert") return new Response("ignored");
-        if (!instance) return new Response("missing instance", { status: 400 });
-
-        const { data: ch } = await supabaseAdmin
-          .from("channels")
-          .select("id, company_id")
-          .eq("evolution_instance", instance)
-          .single();
-        if (!ch) {
-          console.warn("[whatsapp/inbound] unknown instance", { instance });
-          return new Response("unknown instance", { status: 404 });
+        // Connection state updates → keep channels.status fresh
+        if (event === "CONNECTION") {
+          const d = payload.data ?? {};
+          const connected = d.Connected ?? d.connected;
+          const loggedIn = d.LoggedIn ?? d.loggedIn;
+          const status = connected && loggedIn ? "connected" : connected || loggedIn ? "connecting" : "disconnected";
+          await supabaseAdmin.from("channels").update({
+            status,
+            last_seen_at: new Date().toISOString(),
+            phone_number: d.Name ?? d.name ?? undefined,
+          }).eq("id", ch.id);
+          return new Response("ok");
         }
-        console.log("[whatsapp/inbound] channel matched", { channelId: ch.id });
+
+        if (event !== "MESSAGE") return new Response("ignored");
 
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
-        console.log("[whatsapp/inbound] items", { count: items.length });
         let processed = 0;
         for (const item of items) {
-          if (!item?.key) { console.log("[whatsapp/inbound] skip: no key"); continue; }
-          if (item.key.fromMe) { console.log("[whatsapp/inbound] skip: fromMe"); continue; }
-          const jid: string = item.key.remoteJid ?? "";
+          if (!item) continue;
+          const info = pick<any>(item, "Info", "info", "key") ?? {};
+          const fromMe = pick<boolean>(info, "IsFromMe", "isFromMe", "fromMe") ?? false;
+          if (fromMe) { console.log("[whatsapp/inbound] skip fromMe"); continue; }
+
+          const jid: string =
+            pick<string>(info, "Chat", "chat", "RemoteJid", "remoteJid", "RemoteJID") ?? "";
           if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") {
-            console.log("[whatsapp/inbound] skip: jid", { jid });
+            console.log("[whatsapp/inbound] skip jid", { jid });
             continue;
           }
           const waId = jid.split("@")[0];
-          const text = extractText(item.message) ?? "[mídia]";
-          const pushName: string | null = item.pushName ?? null;
+          const pushName: string | null = pick<string>(info, "PushName", "pushName") ?? null;
+          const msgId: string | null = pick<string>(info, "ID", "Id", "id") ?? null;
+
+          const msg = pick<any>(item, "Message", "message") ?? {};
+          const text = extractText(msg) ?? "[mídia]";
 
           const { data: contact } = await supabaseAdmin
             .from("contacts")
@@ -104,22 +140,19 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
                 channel_id: ch.id,
                 status: "open",
                 unread_count: 1,
+                last_message_at: new Date().toISOString(),
               })
               .select("id")
               .single();
             ticketId = t?.id;
           } else {
-            await supabaseAdmin
-              .from("tickets")
-              .update({
-                unread_count: (existing!.unread_count ?? 0) + 1,
-                last_message_at: new Date().toISOString(),
-              })
-              .eq("id", ticketId);
+            await supabaseAdmin.from("tickets").update({
+              unread_count: (existing!.unread_count ?? 0) + 1,
+              last_message_at: new Date().toISOString(),
+            }).eq("id", ticketId);
           }
           if (!ticketId) continue;
 
-          const msgId = item.key.id ?? null;
           const { error: msgErr } = await supabaseAdmin.from("messages").insert({
             company_id: ch.company_id,
             ticket_id: ticketId,
@@ -128,10 +161,9 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
             wa_message_id: msgId,
           });
           if (msgErr && !/duplicate key/i.test(msgErr.message)) {
-            console.error("[whatsapp/inbound] insert message failed", msgErr);
+            console.error("[whatsapp/inbound] insert failed", msgErr);
           } else {
             processed++;
-            console.log("[whatsapp/inbound] message stored", { ticketId, waId });
           }
         }
 
