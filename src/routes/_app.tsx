@@ -1,8 +1,45 @@
 import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { MessageSquare, Users, Settings, LogOut, Inbox, LayoutDashboard, Tag, ListTree } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  MessageSquare,
+  Users,
+  Settings,
+  LogOut,
+  Inbox,
+  LayoutDashboard,
+  Tag,
+  ListTree,
+  Kanban,
+  Zap,
+  Shield,
+  Sparkles,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app")({
@@ -13,66 +50,139 @@ export const Route = createFileRoute("/_app")({
   component: AppLayout,
 });
 
-const nav = [
+const navMain = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/tickets", label: "Atendimentos", icon: Inbox },
+  { to: "/board", label: "Kanban", icon: Kanban },
   { to: "/contacts", label: "Contatos", icon: Users },
+] as const;
+
+const navOrg = [
   { to: "/queues", label: "Filas", icon: ListTree },
   { to: "/tags", label: "Tags", icon: Tag },
+  { to: "/quick-replies", label: "Respostas rápidas", icon: Zap },
+  { to: "/team", label: "Equipe", icon: Shield },
+] as const;
+
+const navConfig = [
   { to: "/channels", label: "Canais", icon: MessageSquare },
   { to: "/settings", label: "Configurações", icon: Settings },
 ] as const;
 
 function AppLayout() {
-  const { user, signOut } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-
   return (
-    <div className="flex min-h-screen bg-background">
-      <aside className="hidden w-60 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
-        <div className="flex h-14 items-center border-b px-4 font-semibold">
-          <MessageSquare className="mr-2 h-5 w-5 text-primary" />
-          Atende
+    <SidebarProvider>
+      <div className="flex min-h-screen w-full bg-background">
+        <AppSidebar />
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <AppHeader />
+          <main className="flex-1 overflow-auto">
+            <Outlet />
+          </main>
         </div>
-        <nav className="flex-1 space-y-1 p-2">
-          {nav.map((item) => {
-            const active = location.pathname.startsWith(item.to);
+      </div>
+    </SidebarProvider>
+  );
+}
+
+function AppSidebar() {
+  const location = useLocation();
+  const isActive = (to: string) => location.pathname === to || location.pathname.startsWith(to + "/");
+
+  const renderGroup = (label: string, items: ReadonlyArray<{ to: string; label: string; icon: typeof Inbox }>) => (
+    <SidebarGroup>
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {items.map((item) => {
             const Icon = item.icon;
+            const active = isActive(item.to);
             return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
-                  active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/50",
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </Link>
+              <SidebarMenuItem key={item.to}>
+                <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
+                  <Link to={item.to} className={cn("gap-2", active && "font-medium")}>
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             );
           })}
-        </nav>
-        <div className="border-t p-3">
-          <div className="mb-2 truncate text-xs text-muted-foreground">{user?.email}</div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start"
-            onClick={async () => {
-              await signOut();
-              navigate({ to: "/login" });
-            }}
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Sair
-          </Button>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+
+  return (
+    <Sidebar collapsible="icon" className="border-r">
+      <SidebarHeader>
+        <div className="flex items-center gap-2 px-2 py-1.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-primary text-primary-foreground shadow-elegant">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div className="flex flex-col leading-none group-data-[collapsible=icon]:hidden">
+            <span className="text-sm font-semibold tracking-tight">CRM UP</span>
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">WhatsApp Suite</span>
+          </div>
         </div>
-      </aside>
-      <main className="flex-1 overflow-hidden">
-        <Outlet />
-      </main>
-    </div>
+      </SidebarHeader>
+      <SidebarContent>
+        {renderGroup("Atendimento", navMain)}
+        {renderGroup("Organização", navOrg)}
+        {renderGroup("Configurar", navConfig)}
+      </SidebarContent>
+      <SidebarFooter>
+        <UserMenu />
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+function UserMenu() {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+  const initials = (user?.email ?? "?").slice(0, 2).toUpperCase();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="h-auto w-full justify-start gap-2 px-2 py-1.5">
+          <Avatar className="h-7 w-7">
+            <AvatarFallback className="bg-primary/10 text-xs text-primary">{initials}</AvatarFallback>
+          </Avatar>
+          <span className="truncate text-xs group-data-[collapsible=icon]:hidden">{user?.email}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>{user?.email}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/settings"><Settings className="mr-2 h-4 w-4" /> Configurações</Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={async () => {
+            await signOut();
+            navigate({ to: "/login" });
+          }}
+        >
+          <LogOut className="mr-2 h-4 w-4" /> Sair
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AppHeader() {
+  const location = useLocation();
+  const all = [...navMain, ...navOrg, ...navConfig];
+  const current = all.find((n) => location.pathname.startsWith(n.to));
+  return (
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md">
+      <SidebarTrigger />
+      <div className="flex flex-1 items-center gap-2">
+        <h1 className="text-sm font-medium text-foreground/80">{current?.label ?? "CRM"}</h1>
+      </div>
+      <ThemeToggle />
+    </header>
   );
 }
