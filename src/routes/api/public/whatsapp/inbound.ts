@@ -70,11 +70,11 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           return new Response("bad json", { status: 400 });
         }
 
-        const event = String(payload.event ?? "").toUpperCase();
+        const event = String(payload.event ?? "").toUpperCase().replace(/[._-]/g, "_");
         console.log("[whatsapp/inbound] event", { event, channelId: ch.id });
 
         // Connection state updates → keep channels.status fresh
-        if (event === "CONNECTION") {
+        if (event === "CONNECTION" || event === "CONNECTION_UPDATE") {
           const d = payload.data ?? {};
           const connected = d.Connected ?? d.connected;
           const loggedIn = d.LoggedIn ?? d.loggedIn;
@@ -87,7 +87,7 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           return new Response("ok");
         }
 
-        if (event !== "MESSAGE") return new Response("ignored");
+        if (event !== "MESSAGE" && event !== "MESSAGES_UPSERT") return new Response("ignored");
 
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
         let processed = 0;
@@ -98,13 +98,13 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           if (fromMe) { console.log("[whatsapp/inbound] skip fromMe"); continue; }
 
           const jid: string =
-            pick<string>(info, "Chat", "chat", "RemoteJid", "remoteJid", "RemoteJID") ?? "";
+            pick<string>(info, "Chat", "chat", "RemoteJid", "remoteJid", "RemoteJID", "remoteJid") ?? "";
           if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") {
             console.log("[whatsapp/inbound] skip jid", { jid });
             continue;
           }
           const waId = jid.split("@")[0];
-          const pushName: string | null = pick<string>(info, "PushName", "pushName") ?? null;
+          const pushName: string | null = pick<string>(info, "PushName", "pushName") ?? item.pushName ?? null;
           const msgId: string | null = pick<string>(info, "ID", "Id", "id") ?? null;
 
           const msg = pick<any>(item, "Message", "message") ?? {};
