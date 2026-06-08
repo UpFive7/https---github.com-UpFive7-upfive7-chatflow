@@ -58,7 +58,19 @@ function ChannelsPage() {
       if (!r.ok) return toast.error(r.error);
       toast.success(`Canal criado (instância: ${r.instance})`);
       setName(""); setInstance("");
-      qc.invalidateQueries({ queryKey: ["channels"] });
+      const refreshed = await qc.fetchQuery({
+        queryKey: ["channels"],
+        queryFn: async (): Promise<Channel[]> => {
+          const { data, error } = await supabase
+            .from("channels")
+            .select("id, name, evolution_instance, status, phone_number")
+            .order("created_at", { ascending: false });
+          if (error) throw error;
+          return (data ?? []) as Channel[];
+        },
+      });
+      const created = refreshed.find((channel) => channel.id === r.channelId);
+      if (created) setQrFor(created);
     } finally { setCreating(false); }
   }
 
@@ -152,10 +164,11 @@ function QrPanel({ channel, onClose }: { channel: Channel; onClose: () => void }
         setStatus(s.status); setErr(null);
         qc.invalidateQueries({ queryKey: ["channels"] });
         if (s.status !== "connected") {
-          if (!gotQrOnce) {
-            const q = await fetchQr({ data: { channelId: channel.id } });
-            if (!cancelled && q.ok && q.qr) { setQr(q.qr); gotQrOnce = true; }
-          }
+          const q = await fetchQr({ data: { channelId: channel.id } });
+          if (cancelled) return;
+          if (!q.ok) { setErr(q.error ?? "QR não retornado pela Evolution"); return; }
+          if (q.qr) { setQr(q.qr); gotQrOnce = true; }
+          else if (!gotQrOnce) setErr("A Evolution respondeu, mas ainda não retornou QR Code. Tentando novamente…");
         } else {
           setQr(null);
         }

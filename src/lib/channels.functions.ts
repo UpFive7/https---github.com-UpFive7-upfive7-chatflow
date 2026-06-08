@@ -38,6 +38,21 @@ async function evo(path: string, apikey: string, init?: RequestInit) {
 const evoGlobal = (path: string, init?: RequestInit) => evo(path, evoEnv().key, init);
 const evoInstance = (path: string, token: string, init?: RequestInit) => evo(path, token, init);
 
+function evoError(r: Awaited<ReturnType<typeof evo>>) {
+  return r.json?.error?.message ?? r.json?.error ?? r.json?.message ?? (r.body.slice(0, 240) || "erro desconhecido");
+}
+
+function evoData(json: any) {
+  return json?.data ?? json?.instance ?? json;
+}
+
+async function findEvolutionInstance(name: string) {
+  const r = await evoGlobal("/instance/all");
+  if (!r.ok) return null;
+  const items = Array.isArray(r.json?.data) ? r.json.data : Array.isArray(r.json?.instances) ? r.json.instances : [];
+  return items.find((item: any) => item?.name === name) ?? null;
+}
+
 async function getCompanyId(supabase: any): Promise<string> {
   const { data } = await supabase.from("profiles").select("company_id").maybeSingle();
   if (!data?.company_id) throw new Error("Perfil sem empresa");
@@ -85,20 +100,46 @@ export const createChannel = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase);
     const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
-    const token = `${instanceName}-${randSuffix()}${randSuffix()}`;
+    let token = `${instanceName}-${randSuffix()}${randSuffix()}`;
+    let instanceId: string | undefined;
+    let createdNow = false;
+
+    const { data: existingChannel } = await supabaseAdmin
+      .from("channels")
+      .select("id")
+      .eq("company_id", companyId)
+      .eq("evolution_instance", instanceName)
+      .maybeSingle();
+    if (existingChannel) {
+      return { ok: false as const, error: "Já existe um canal com esse nome de instância." };
+    }
+
+    console.log("[evolution] createChannel:start", { instanceName });
 
     const create = await evoGlobal("/instance/create", {
       method: "POST",
       body: JSON.stringify({ name: instanceName, token }),
     });
     if (!create.ok) {
-      return { ok: false as const, error: `Evolution ${create.status}: ${create.body.slice(0, 200)}` };
+      const alreadyExists = /already exists|já existe|exist/i.test(create.body);
+      const existing = alreadyExists ? await findEvolutionInstance(instanceName) : null;
+      if (!existing?.token) {
+        console.error("[evolution] createChannel:create failed", { instanceName, status: create.status, error: evoError(create) });
+        return { ok: false as const, error: `Evolution ${create.status}: ${evoError(create)}` };
+      }
+      token = existing.token;
+      instanceId = existing.id;
+      console.log("[evolution] createChannel:reusing instance", { instanceName, hasId: !!instanceId });
+    } else {
+      const created = evoData(create.json);
+      instanceId = created?.id;
+      token = created?.token ?? token;
+      createdNow = true;
     }
-    const instanceId: string | undefined = create.json?.data?.id;
 
     // register webhook + events
     const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(token)}`;
-    await evoInstance("/instance/connect", token, {
+    const connect = await evoInstance("/instance/connect", token, {
       method: "POST",
       body: JSON.stringify({
         webhookUrl,
@@ -106,6 +147,11 @@ export const createChannel = createServerFn({ method: "POST" })
         immediate: true,
       }),
     });
+    if (!connect.ok) {
+      console.error("[evolution] createChannel:connect failed", { instanceName, status: connect.status, error: evoError(connect) });
+      if (createdNow && instanceId) await evoGlobal(`/instance/delete/${instanceId}`, { method: "DELETE" }).catch(() => {});
+      return { ok: false as const, error: `Evolution connect ${connect.status}: ${evoError(connect)}` };
+    }
 
     const { data: inserted, error } = await supabaseAdmin
       .from("channels")
@@ -120,9 +166,10 @@ export const createChannel = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error) {
-      if (instanceId) await evoGlobal(`/instance/delete/${instanceId}`, { method: "DELETE" });
+      if (createdNow && instanceId) await evoGlobal(`/instance/delete/${instanceId}`, { method: "DELETE" });
       return { ok: false as const, error: error.message };
     }
+    console.log("[evolution] createChannel:ready", { instanceName, channelId: inserted.id });
     return { ok: true as const, channelId: inserted.id, instance: instanceName };
   });
 
@@ -136,8 +183,8 @@ export const getChannelStatus = createServerFn({ method: "POST" })
     const companyId = await getCompanyId(context.supabase);
     const ch = await loadChannel(data.channelId, companyId);
     const r = await evoInstance("/instance/status", ch.evolution_token!);
-    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${r.body.slice(0, 150)}` };
-    const raw = r.json?.data ?? {};
+    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
+    const raw = evoData(r.json) ?? {};
     const dbStatus = mapState(raw);
     await supabaseAdmin
       .from("channels")
@@ -159,7 +206,7 @@ export const getChannelQr = createServerFn({ method: "POST" })
 
     // ensure webhook + subscription are set (idempotent)
     const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(ch.evolution_token!)}`;
-    await evoInstance("/instance/connect", ch.evolution_token!, {
+    const connect = await evoInstance("/instance/connect", ch.evolution_token!, {
       method: "POST",
       body: JSON.stringify({
         webhookUrl,
@@ -167,10 +214,12 @@ export const getChannelQr = createServerFn({ method: "POST" })
         immediate: true,
       }),
     });
+    if (!connect.ok) return { ok: false as const, error: `Evolution connect ${connect.status}: ${evoError(connect)}` };
 
     const r = await evoInstance("/instance/qr", ch.evolution_token!);
-    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${r.body.slice(0, 150)}` };
-    let qr: string | null = r.json?.data?.Qrcode ?? r.json?.data?.qrcode ?? null;
+    if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
+    const raw = evoData(r.json) ?? {};
+    let qr: string | null = raw.Qrcode ?? raw.qrcode ?? raw.qrCode ?? raw.qr ?? null;
     if (qr && !qr.startsWith("data:")) qr = `data:image/png;base64,${qr}`;
     return { ok: true as const, qr };
   });
