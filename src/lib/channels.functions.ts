@@ -206,7 +206,7 @@ export const getChannelQr = createServerFn({ method: "POST" })
 
     // ensure webhook + subscription are set (idempotent)
     const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(ch.evolution_token!)}`;
-    await evoInstance("/instance/connect", ch.evolution_token!, {
+    const connect = await evoInstance("/instance/connect", ch.evolution_token!, {
       method: "POST",
       body: JSON.stringify({
         webhookUrl,
@@ -214,6 +214,7 @@ export const getChannelQr = createServerFn({ method: "POST" })
         immediate: true,
       }),
     });
+    if (!connect.ok) return { ok: false as const, error: `Evolution connect ${connect.status}: ${evoError(connect)}` };
 
     const r = await evoInstance("/instance/qr", ch.evolution_token!);
     if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
