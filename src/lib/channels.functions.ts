@@ -39,7 +39,7 @@ const evoGlobal = (path: string, init?: RequestInit) => evo(path, evoEnv().key, 
 const evoInstance = (path: string, token: string, init?: RequestInit) => evo(path, token, init);
 
 function evoError(r: Awaited<ReturnType<typeof evo>>) {
-  return r.json?.error?.message ?? r.json?.error ?? r.json?.message ?? r.body.slice(0, 240) || "erro desconhecido";
+  return r.json?.error?.message ?? r.json?.error ?? r.json?.message ?? (r.body.slice(0, 240) || "erro desconhecido");
 }
 
 function evoData(json: any) {
