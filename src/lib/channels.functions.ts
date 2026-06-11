@@ -53,10 +53,32 @@ async function findEvolutionInstance(name: string) {
   return items.find((item: any) => item?.name === name) ?? null;
 }
 
-async function getCompanyId(supabase: any): Promise<string> {
-  const { data } = await supabase.from("profiles").select("company_id").maybeSingle();
-  if (!data?.company_id) throw new Error("Perfil sem empresa");
-  return data.company_id;
+async function getCompanyId(supabase: any, userId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("company_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`Perfil: ${error.message}`);
+  if (data?.company_id) return data.company_id;
+
+  // Fallback via admin (in case RLS hides the row): create profile+company if missing.
+  const { data: admin } = await supabaseAdmin
+    .from("profiles")
+    .select("company_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (admin?.company_id) return admin.company_id;
+
+  const { data: company, error: cErr } = await supabaseAdmin
+    .from("companies")
+    .insert({ name: "Minha Empresa" })
+    .select("id")
+    .single();
+  if (cErr || !company) throw new Error("Não foi possível criar empresa");
+  await supabaseAdmin.from("profiles").upsert({ id: userId, company_id: company.id });
+  await supabaseAdmin.from("user_roles").insert({ user_id: userId, company_id: company.id, role: "admin" }).select();
+  return company.id;
 }
 
 async function loadChannel(channelId: string, companyId: string) {
@@ -98,7 +120,7 @@ export const createChannel = createServerFn({ method: "POST" })
     instance: z.string().min(1).max(60).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   }).parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
     let token = `${instanceName}-${randSuffix()}${randSuffix()}`;
     let instanceId: string | undefined;
@@ -180,7 +202,7 @@ export const getChannelStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
     const r = await evoInstance("/instance/status", ch.evolution_token!);
     if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
@@ -201,7 +223,7 @@ export const getChannelQr = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
 
     // ensure webhook + subscription are set (idempotent)
@@ -228,7 +250,7 @@ export const logoutChannel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
     const r = await evoInstance("/instance/logout", ch.evolution_token!, { method: "DELETE" });
     await supabaseAdmin
@@ -242,7 +264,7 @@ export const deleteChannel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const { data: ch } = await supabaseAdmin
       .from("channels")
       .select("id, company_id, evolution_instance_id, evolution_token")
