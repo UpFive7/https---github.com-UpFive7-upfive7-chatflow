@@ -120,7 +120,7 @@ export const createChannel = createServerFn({ method: "POST" })
     instance: z.string().min(1).max(60).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   }).parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
     let token = `${instanceName}-${randSuffix()}${randSuffix()}`;
     let instanceId: string | undefined;
@@ -202,7 +202,7 @@ export const getChannelStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
     const r = await evoInstance("/instance/status", ch.evolution_token!);
     if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
@@ -223,7 +223,7 @@ export const getChannelQr = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
 
     // ensure webhook + subscription are set (idempotent)
@@ -250,7 +250,7 @@ export const logoutChannel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const ch = await loadChannel(data.channelId, companyId);
     const r = await evoInstance("/instance/logout", ch.evolution_token!, { method: "DELETE" });
     await supabaseAdmin
@@ -264,7 +264,7 @@ export const deleteChannel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const companyId = await getCompanyId(context.supabase);
+    const companyId = await getCompanyId(context.supabase, context.userId);
     const { data: ch } = await supabaseAdmin
       .from("channels")
       .select("id, company_id, evolution_instance_id, evolution_token")
