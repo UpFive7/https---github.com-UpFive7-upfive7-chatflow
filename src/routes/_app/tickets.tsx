@@ -33,6 +33,8 @@ type Message = {
   body: string | null;
   direction: "inbound" | "outbound";
   created_at: string;
+  media_url: string | null;
+  media_type: string | null;
 };
 
 function TicketsPage() {
