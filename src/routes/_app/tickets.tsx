@@ -241,6 +241,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
         }}
         className="flex items-end gap-2 border-t bg-background p-3"
       >
+        <AttachMenu ticketId={ticket.id} />
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -259,6 +260,111 @@ function Conversation({ ticket }: { ticket: Ticket }) {
         </Button>
       </form>
     </>
+  );
+}
+
+function MediaPreview({ url, type }: { url: string; type: string | null }) {
+  const t = (type ?? "").toLowerCase();
+  if (t === "image" || t === "sticker") {
+    return <img src={url} alt="" className="mb-1 max-h-64 rounded" />;
+  }
+  if (t === "video") {
+    return <video src={url} controls className="mb-1 max-h-64 rounded" />;
+  }
+  if (t === "audio") {
+    return <audio src={url} controls className="mb-1 w-full" />;
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="mb-1 flex items-center gap-2 underline">
+      <FileText className="h-4 w-4" /> Abrir arquivo
+    </a>
+  );
+}
+
+type MediaKind = "image" | "video" | "document" | "audio" | "sticker";
+
+function AttachMenu({ ticketId }: { ticketId: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<MediaKind>("image");
+  const [url, setUrl] = useState("");
+  const [caption, setCaption] = useState("");
+  const [filename, setFilename] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!url) return;
+    setPending(true);
+    try {
+      const res = kind === "sticker"
+        ? await sendWhatsappSticker({ data: { ticketId, url } })
+        : await sendWhatsappMedia({ data: { ticketId, url, type: kind, caption: caption || undefined, filename: filename || undefined } });
+      if (!res.ok) throw new Error(res.error);
+      if (res.warning) toast.warning(res.warning);
+      else toast.success("Enviado");
+      setUrl(""); setCaption(""); setFilename("");
+      setOpen(false);
+      qc.invalidateQueries({ queryKey: ["messages", ticketId] });
+      qc.invalidateQueries({ queryKey: ["tickets"] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally { setPending(false); }
+  }
+
+  const kinds: { value: MediaKind; label: string; icon: React.ReactNode }[] = [
+    { value: "image", label: "Imagem", icon: <ImageIcon className="h-4 w-4" /> },
+    { value: "video", label: "Vídeo", icon: <Film className="h-4 w-4" /> },
+    { value: "document", label: "Documento", icon: <FileText className="h-4 w-4" /> },
+    { value: "audio", label: "Áudio", icon: <Mic className="h-4 w-4" /> },
+    { value: "sticker", label: "Sticker", icon: <Sticker className="h-4 w-4" /> },
+  ];
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="icon" title="Anexar mídia">
+          <Paperclip className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80" align="start">
+        <form onSubmit={submit} className="space-y-3">
+          <div className="grid grid-cols-5 gap-1">
+            {kinds.map((k) => (
+              <Button
+                key={k.value}
+                type="button"
+                variant={kind === k.value ? "default" : "outline"}
+                size="icon"
+                title={k.label}
+                onClick={() => setKind(k.value)}
+              >
+                {k.icon}
+              </Button>
+            ))}
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">URL pública do arquivo</Label>
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..." required />
+          </div>
+          {kind !== "sticker" && kind !== "audio" && (
+            <div className="space-y-1">
+              <Label className="text-xs">Legenda (opcional)</Label>
+              <Input value={caption} onChange={(e) => setCaption(e.target.value)} />
+            </div>
+          )}
+          {kind === "document" && (
+            <div className="space-y-1">
+              <Label className="text-xs">Nome do arquivo</Label>
+              <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder="contrato.pdf" />
+            </div>
+          )}
+          <Button type="submit" className="w-full" disabled={pending || !url}>
+            {pending ? "Enviando..." : "Enviar"}
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
 
