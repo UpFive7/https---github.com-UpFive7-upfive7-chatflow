@@ -8,10 +8,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Send, Search, MessageSquare } from "lucide-react";
+import { Send, Search, MessageSquare, Paperclip, Image as ImageIcon, Film, FileText, Mic, Sticker } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { sendWhatsappMessage } from "@/lib/whatsapp.functions";
+import { sendWhatsappMessage, sendWhatsappMedia, sendWhatsappSticker } from "@/lib/whatsapp.functions";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_app/tickets")({
   component: TicketsPage,
