@@ -223,7 +223,8 @@ function Conversation({ ticket }: { ticket: Ticket }) {
                   : "bg-background",
               )}
             >
-              <div className="whitespace-pre-wrap break-words">{m.body}</div>
+              {m.media_url && <MediaPreview url={m.media_url} type={m.media_type} />}
+              {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
               <div className={cn("mt-1 text-[10px]", m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground")}>
                 {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </div>
