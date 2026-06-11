@@ -53,10 +53,32 @@ async function findEvolutionInstance(name: string) {
   return items.find((item: any) => item?.name === name) ?? null;
 }
 
-async function getCompanyId(supabase: any): Promise<string> {
-  const { data } = await supabase.from("profiles").select("company_id").maybeSingle();
-  if (!data?.company_id) throw new Error("Perfil sem empresa");
-  return data.company_id;
+async function getCompanyId(supabase: any, userId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("company_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`Perfil: ${error.message}`);
+  if (data?.company_id) return data.company_id;
+
+  // Fallback via admin (in case RLS hides the row): create profile+company if missing.
+  const { data: admin } = await supabaseAdmin
+    .from("profiles")
+    .select("company_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (admin?.company_id) return admin.company_id;
+
+  const { data: company, error: cErr } = await supabaseAdmin
+    .from("companies")
+    .insert({ name: "Minha Empresa" })
+    .select("id")
+    .single();
+  if (cErr || !company) throw new Error("Não foi possível criar empresa");
+  await supabaseAdmin.from("profiles").upsert({ id: userId, company_id: company.id });
+  await supabaseAdmin.from("user_roles").insert({ user_id: userId, company_id: company.id, role: "admin" }).select();
+  return company.id;
 }
 
 async function loadChannel(channelId: string, companyId: string) {
