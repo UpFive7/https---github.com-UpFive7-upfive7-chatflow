@@ -165,7 +165,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
     queryFn: async (): Promise<Message[]> => {
       const { data, error } = await supabase
         .from("messages")
-        .select("id,body,direction,created_at")
+        .select("id,body,direction,created_at,media_url,media_type")
         .eq("ticket_id", ticket.id)
         .order("created_at", { ascending: true })
         .limit(500);
