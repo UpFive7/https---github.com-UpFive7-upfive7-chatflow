@@ -137,8 +137,10 @@ export const createChannel = createServerFn({ method: "POST" })
   }).parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
-    let token = `${instanceName}-${randSuffix()}${randSuffix()}`;
+    let token = randToken();
+
     let instanceId: string | undefined;
     let createdNow = false;
 
