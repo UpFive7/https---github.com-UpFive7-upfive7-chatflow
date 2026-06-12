@@ -372,33 +372,74 @@ function MediaPreview({ url, type }: { url: string; type: string | null }) {
 
 type MediaKind = "image" | "video" | "document" | "audio" | "sticker";
 
+function detectKind(file: File): MediaKind {
+  const mime = file.type.toLowerCase();
+  if (mime.startsWith("image/")) {
+    if (mime === "image/webp" && file.size < 100 * 1024) return "sticker";
+    return "image";
+  }
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return "document";
+}
+
 function AttachMenu({ ticketId }: { ticketId: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<MediaKind>("image");
-  const [url, setUrl] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [forcedKind, setForcedKind] = useState<MediaKind | null>(null);
   const [caption, setCaption] = useState("");
-  const [filename, setFilename] = useState("");
   const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  async function submit(e: React.FormEvent) {
+  const kind: MediaKind = forcedKind ?? (file ? detectKind(file) : "image");
+
+  function reset() {
+    setFile(null); setForcedKind(null); setCaption(""); setProgress(null);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function uploadAndSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!url) return;
+    if (!file) return;
     setPending(true);
+    setProgress("Enviando arquivo...");
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Sessão expirada");
+      const safeName = file.name.replace(/[^\w.\-]+/g, "_");
+      const path = `${user.id}/${ticketId}/${Date.now()}-${safeName}`;
+      const { error: upErr } = await supabase.storage
+        .from("whatsapp-media")
+        .upload(path, file, { contentType: file.type || "application/octet-stream", upsert: false });
+      if (upErr) throw upErr;
+      const { data: signed, error: sErr } = await supabase.storage
+        .from("whatsapp-media")
+        .createSignedUrl(path, 60 * 60 * 24 * 7);
+      if (sErr || !signed?.signedUrl) throw sErr ?? new Error("Falha ao gerar URL");
+      const url = signed.signedUrl;
+
+      setProgress("Enviando no WhatsApp...");
       const res = kind === "sticker"
         ? await sendWhatsappSticker({ data: { ticketId, url } })
-        : await sendWhatsappMedia({ data: { ticketId, url, type: kind, caption: caption || undefined, filename: filename || undefined } });
+        : await sendWhatsappMedia({
+            data: {
+              ticketId, url, type: kind,
+              caption: caption || undefined,
+              filename: kind === "document" ? file.name : undefined,
+            },
+          });
       if (!res.ok) throw new Error(res.error);
       if (res.warning) toast.warning(res.warning);
       else toast.success("Enviado");
-      setUrl(""); setCaption(""); setFilename("");
+      reset();
       setOpen(false);
       qc.invalidateQueries({ queryKey: ["messages", ticketId] });
       qc.invalidateQueries({ queryKey: ["tickets"] });
     } catch (err) {
       toast.error((err as Error).message);
-    } finally { setPending(false); }
+    } finally { setPending(false); setProgress(null); }
   }
 
   const kinds: { value: MediaKind; label: string; icon: React.ReactNode }[] = [
@@ -409,15 +450,23 @@ function AttachMenu({ ticketId }: { ticketId: string }) {
     { value: "sticker", label: "Sticker", icon: <Sticker className="h-4 w-4" /> },
   ];
 
+  const acceptMap: Record<MediaKind, string> = {
+    image: "image/*",
+    video: "video/*",
+    audio: "audio/*",
+    sticker: "image/webp,image/png",
+    document: "*/*",
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" size="icon" title="Anexar mídia">
           <Paperclip className="h-4 w-4" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80" align="start">
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={uploadAndSend} className="space-y-3">
           <div className="grid grid-cols-5 gap-1">
             {kinds.map((k) => (
               <Button
@@ -426,31 +475,55 @@ function AttachMenu({ ticketId }: { ticketId: string }) {
                 variant={kind === k.value ? "default" : "outline"}
                 size="icon"
                 title={k.label}
-                onClick={() => setKind(k.value)}
+                onClick={() => { setForcedKind(k.value); inputRef.current?.click(); }}
               >
                 {k.icon}
               </Button>
             ))}
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">URL pública do arquivo</Label>
-            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..." required />
-          </div>
-          {kind !== "sticker" && kind !== "audio" && (
-            <div className="space-y-1">
-              <Label className="text-xs">Legenda (opcional)</Label>
-              <Input value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <input
+            ref={inputRef}
+            type="file"
+            className="hidden"
+            accept={acceptMap[kind]}
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              if (f && f.size > 64 * 1024 * 1024) {
+                toast.error("Arquivo maior que 64 MB");
+                e.target.value = "";
+                return;
+              }
+              setFile(f);
+            }}
+          />
+          {!file ? (
+            <Button type="button" variant="outline" className="w-full" onClick={() => inputRef.current?.click()}>
+              <Paperclip className="mr-2 h-4 w-4" /> Escolher arquivo
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <div className="rounded border bg-muted/40 px-2 py-1 text-xs">
+                <div className="truncate font-medium">{file.name}</div>
+                <div className="text-muted-foreground">
+                  {(file.size / 1024).toFixed(0)} KB · {kind}
+                </div>
+              </div>
+              {kind !== "sticker" && kind !== "audio" && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Legenda (opcional)</Label>
+                  <Input value={caption} onChange={(e) => setCaption(e.target.value)} />
+                </div>
+              )}
+              <div className="flex gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={reset} disabled={pending}>
+                  Trocar
+                </Button>
+                <Button type="submit" className="flex-1" disabled={pending}>
+                  {pending ? (progress ?? "Enviando...") : "Enviar"}
+                </Button>
+              </div>
             </div>
           )}
-          {kind === "document" && (
-            <div className="space-y-1">
-              <Label className="text-xs">Nome do arquivo</Label>
-              <Input value={filename} onChange={(e) => setFilename(e.target.value)} placeholder="contrato.pdf" />
-            </div>
-          )}
-          <Button type="submit" className="w-full" disabled={pending || !url}>
-            {pending ? "Enviando..." : "Enviar"}
-          </Button>
         </form>
       </PopoverContent>
     </Popover>
