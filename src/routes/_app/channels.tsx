@@ -18,6 +18,7 @@ import {
   logoutChannel,
 } from "@/lib/channels.functions";
 import { QrCode, LogOut, RefreshCw } from "lucide-react";
+import { ChannelProfileDialog } from "@/components/channel-profile-dialog";
 
 export const Route = createFileRoute("/_app/channels")({ component: ChannelsPage });
 
@@ -121,10 +122,11 @@ function ChannelsPage() {
                     {c.status}
                   </Badge>
                 </div>
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => setQrFor(c)}>
                     <QrCode className="mr-1 h-4 w-4" /> Conectar
                   </Button>
+                  {c.status === "connected" && <ChannelProfileDialog channelId={c.id} channelName={c.name} />}
                   <Button size="sm" variant="outline" onClick={() => onDelete(c.id)}>Remover</Button>
                 </div>
               </div>

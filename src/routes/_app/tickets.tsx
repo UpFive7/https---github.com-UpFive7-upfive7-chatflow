@@ -7,13 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Send, Search, MessageSquare, Paperclip, Image as ImageIcon, Film, FileText, Mic, Sticker } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { sendWhatsappMessage, sendWhatsappMedia, sendWhatsappSticker } from "@/lib/whatsapp.functions";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
+import { ContactAvatar, ContactInfoPopover } from "@/components/contact-info";
 
 export const Route = createFileRoute("/_app/tickets")({
   component: TicketsPage,
@@ -25,7 +25,8 @@ type Ticket = {
   status: "open" | "pending" | "closed";
   last_message_at: string;
   unread_count: number;
-  contact: { id: string; name: string | null; phone: string | null; wa_id: string } | null;
+  channel_id: string | null;
+  contact: { id: string; name: string | null; phone: string | null; wa_id: string; avatar_url: string | null } | null;
   last_message?: { body: string | null; direction: "inbound" | "outbound"; media_type: string | null } | null;
 };
 
@@ -80,7 +81,7 @@ function TicketsPage() {
     queryFn: async (): Promise<Ticket[]> => {
       const { data, error } = await supabase
         .from("tickets")
-        .select("id,status,last_message_at,unread_count,contact:contacts(id,name,phone,wa_id)")
+        .select("id,status,last_message_at,unread_count,channel_id,contact:contacts(id,name,phone,wa_id,avatar_url)")
         .order("last_message_at", { ascending: false })
         .limit(100);
       if (error) throw error;
@@ -149,9 +150,8 @@ function TicketsPage() {
                   id === t.id && "bg-accent",
                 )}
               >
-                <Avatar className="h-10 w-10">
-                  <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
-                </Avatar>
+                <ContactAvatar contact={t.contact} />
+
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium">
@@ -252,13 +252,22 @@ function Conversation({ ticket }: { ticket: Ticket }) {
 
   return (
     <>
-      <div className="flex h-14 items-center justify-between border-b bg-background px-4">
-        <div>
-          <div className="font-medium">{ticket.contact?.name || ticket.contact?.phone}</div>
-          <div className="text-xs text-muted-foreground">{ticket.contact?.wa_id}</div>
+      <div className="flex h-14 items-center justify-between gap-3 border-b bg-background px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <ContactAvatar contact={ticket.contact} size={36} />
+          <div className="min-w-0">
+            <div className="truncate font-medium">{ticket.contact?.name || ticket.contact?.phone}</div>
+            <div className="truncate text-xs text-muted-foreground">{ticket.contact?.wa_id}</div>
+          </div>
         </div>
-        <StatusActions ticket={ticket} />
+        <div className="flex items-center gap-1">
+          {ticket.contact && (
+            <ContactInfoPopover contact={ticket.contact} channelId={ticket.channel_id} />
+          )}
+          <StatusActions ticket={ticket} />
+        </div>
       </div>
+
 
       <ScrollArea className="flex-1 px-4 py-4">
         <div className="mx-auto flex max-w-2xl flex-col gap-2">
