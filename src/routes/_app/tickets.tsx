@@ -81,7 +81,7 @@ function TicketsPage() {
     queryFn: async (): Promise<Ticket[]> => {
       const { data, error } = await supabase
         .from("tickets")
-        .select("id,status,last_message_at,unread_count,contact:contacts(id,name,phone,wa_id)")
+        .select("id,status,last_message_at,unread_count,channel_id,contact:contacts(id,name,phone,wa_id,avatar_url)")
         .order("last_message_at", { ascending: false })
         .limit(100);
       if (error) throw error;
