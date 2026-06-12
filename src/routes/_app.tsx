@@ -1,4 +1,7 @@
 import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -70,6 +73,7 @@ const navConfig = [
 ] as const;
 
 function AppLayout() {
+  useRealtimeMessages();
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
@@ -83,6 +87,36 @@ function AppLayout() {
       </div>
     </SidebarProvider>
   );
+}
+
+function useRealtimeMessages() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    const ch = supabase
+      .channel("rt-app-global")
+      .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, () => {
+        qc.invalidateQueries({ queryKey: ["tickets"] });
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
+        const m = payload.new as { ticket_id?: string; direction?: string; body?: string | null };
+        if (m.ticket_id) qc.invalidateQueries({ queryKey: ["messages", m.ticket_id] });
+        qc.invalidateQueries({ queryKey: ["tickets"] });
+        // Notificar quando não está na tela de tickets ou conversa diferente
+        const inTicket = location.pathname === "/tickets" && location.search.includes(m.ticket_id ?? "");
+        if (!inTicket && m.direction === "inbound") {
+          toast.message("Nova mensagem", {
+            description: (m.body ?? "").slice(0, 80) || "Mídia recebida",
+            action: m.ticket_id ? { label: "Abrir", onClick: () => navigate({ to: "/tickets", search: { id: m.ticket_id! } }) } : undefined,
+          });
+        }
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [qc, navigate, location.pathname, location.search]);
 }
 
 function AppSidebar() {

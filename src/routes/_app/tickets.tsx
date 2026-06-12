@@ -103,23 +103,7 @@ function TicketsPage() {
     },
   });
 
-  // Realtime invalidation
-  useEffect(() => {
-    const ch = supabase
-      .channel("rt-tickets")
-      .on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, () => {
-        qc.invalidateQueries({ queryKey: ["tickets"] });
-      })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
-        const ticketId = (payload.new as { ticket_id?: string })?.ticket_id;
-        if (ticketId) qc.invalidateQueries({ queryKey: ["messages", ticketId] });
-        qc.invalidateQueries({ queryKey: ["tickets"] });
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [qc]);
+  // Realtime is wired globally in src/routes/_app.tsx (useRealtimeMessages)
 
   const tickets = ticketsQuery.data ?? [];
   const filtered = useMemo(() => {
