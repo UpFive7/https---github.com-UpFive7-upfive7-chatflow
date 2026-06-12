@@ -18,6 +18,7 @@ import {
   logoutChannel,
 } from "@/lib/channels.functions";
 import { QrCode, LogOut, RefreshCw } from "lucide-react";
+import { ChannelProfileDialog } from "@/components/channel-profile-dialog";
 
 export const Route = createFileRoute("/_app/channels")({ component: ChannelsPage });
 
