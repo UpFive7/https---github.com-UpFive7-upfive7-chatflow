@@ -154,34 +154,52 @@ function TicketsPage() {
               Nenhum atendimento ainda. Mensagens recebidas no WhatsApp aparecerão aqui.
             </div>
           )}
-          {filtered.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => navigate({ to: "/tickets", search: { id: t.id } })}
-              className={cn(
-                "flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent",
-                id === t.id && "bg-accent",
-              )}
-            >
-              <Avatar className="h-10 w-10">
-                <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">{t.contact?.name || t.contact?.phone || t.contact?.wa_id}</span>
-                  <Badge variant={t.status === "open" ? "default" : "secondary"} className="text-[10px]">
-                    {t.status}
-                  </Badge>
+          {filtered.map((t) => {
+            const preview = previewText(t.last_message);
+            return (
+              <button
+                key={t.id}
+                onClick={() => navigate({ to: "/tickets", search: { id: t.id } })}
+                className={cn(
+                  "flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent",
+                  id === t.id && "bg-accent",
+                )}
+              >
+                <Avatar className="h-10 w-10">
+                  <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">
+                      {t.contact?.name || t.contact?.phone || t.contact?.wa_id}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatListTime(t.last_message_at)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs text-muted-foreground">
+                      {t.last_message?.direction === "outbound" && (
+                        <span className="mr-1 text-foreground/60">Você:</span>
+                      )}
+                      {preview || "—"}
+                    </span>
+                    {t.unread_count > 0 ? (
+                      <Badge className="h-5 min-w-5 rounded-full px-1.5 text-[10px]">
+                        {t.unread_count}
+                      </Badge>
+                    ) : (
+                      t.status !== "open" && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t.status}
+                        </Badge>
+                      )
+                    )}
+                  </div>
                 </div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {new Date(t.last_message_at).toLocaleString()}
-                </div>
-              </div>
-              {t.unread_count > 0 && (
-                <Badge className="ml-auto h-5 min-w-5 rounded-full px-1 text-[10px]">{t.unread_count}</Badge>
-              )}
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </ScrollArea>
       </div>
 
