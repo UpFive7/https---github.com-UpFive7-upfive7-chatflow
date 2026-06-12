@@ -83,6 +83,17 @@ async function getCompanyId(supabase: any, userId: string): Promise<string> {
   return company.id;
 }
 
+async function requireCompanyAdmin(userId: string, companyId: string) {
+  const { data } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("company_id", companyId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (!data) throw new Error("Acesso negado: requer administrador");
+}
+
 async function loadChannel(channelId: string, companyId: string) {
   const { data, error } = await supabaseAdmin
     .from("channels")
@@ -94,6 +105,7 @@ async function loadChannel(channelId: string, companyId: string) {
   if (!data.evolution_token) throw new Error("Canal sem token Evolution");
   return data;
 }
+
 
 function siteUrl() {
   return process.env.SITE_URL || "https://crmup.lovable.app";
