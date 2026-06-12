@@ -14,6 +14,7 @@ import { sendWhatsappMessage, sendWhatsappMedia, sendWhatsappSticker } from "@/l
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
 import { ContactAvatar, ContactInfoPopover } from "@/components/contact-info";
+import { InteractiveMenu } from "@/components/interactive-menu";
 
 export const Route = createFileRoute("/_app/tickets")({
   component: TicketsPage,
