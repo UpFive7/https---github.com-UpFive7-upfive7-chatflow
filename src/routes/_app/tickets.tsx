@@ -84,7 +84,22 @@ function TicketsPage() {
         .order("last_message_at", { ascending: false })
         .limit(100);
       if (error) throw error;
-      return (data ?? []) as unknown as Ticket[];
+      const tickets = (data ?? []) as unknown as Ticket[];
+      // Buscar prévia da última mensagem por ticket (em paralelo, bem rápido pois é por índice)
+      const previews = await Promise.all(
+        tickets.map(async (t) => {
+          const { data: m } = await supabase
+            .from("messages")
+            .select("body,direction,media_type")
+            .eq("ticket_id", t.id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          return { id: t.id, last_message: m };
+        }),
+      );
+      const map = new Map(previews.map((p) => [p.id, p.last_message]));
+      return tickets.map((t) => ({ ...t, last_message: map.get(t.id) ?? null }));
     },
   });
 
