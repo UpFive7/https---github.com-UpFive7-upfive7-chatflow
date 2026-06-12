@@ -148,7 +148,7 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
               .single();
             ticketId = t?.id;
           } else {
-            const patch: Record<string, unknown> = { last_message_at: nowIso };
+            const patch: { last_message_at: string; status?: "open"; unread_count?: number } = { last_message_at: nowIso };
             if (existing!.status === "closed") patch.status = "open";
             if (!fromMe) patch.unread_count = (existing!.unread_count ?? 0) + 1;
             await supabaseAdmin.from("tickets").update(patch).eq("id", ticketId);
