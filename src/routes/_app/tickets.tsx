@@ -14,6 +14,7 @@ import { sendWhatsappMessage, sendWhatsappMedia, sendWhatsappSticker } from "@/l
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
 import { ContactAvatar, ContactInfoPopover } from "@/components/contact-info";
+import { InteractiveMenu } from "@/components/interactive-menu";
 
 export const Route = createFileRoute("/_app/tickets")({
   component: TicketsPage,
@@ -329,6 +330,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
         className="flex items-end gap-2 border-t bg-background p-3"
       >
         <AttachMenu ticketId={ticket.id} />
+        <InteractiveMenu ticketId={ticket.id} />
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
