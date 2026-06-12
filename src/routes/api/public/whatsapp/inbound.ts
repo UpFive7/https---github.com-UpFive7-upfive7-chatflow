@@ -95,7 +95,6 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
           if (!item) continue;
           const info = pick<any>(item, "Info", "info", "key") ?? {};
           const fromMe = pick<boolean>(info, "IsFromMe", "isFromMe", "fromMe") ?? false;
-          if (fromMe) { console.log("[whatsapp/inbound] skip fromMe"); continue; }
 
           const jid: string =
             pick<string>(info, "Chat", "chat", "RemoteJid", "remoteJid", "RemoteJID", "remoteJid") ?? "";
@@ -116,21 +115,24 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
               company_id: ch.company_id,
               wa_id: waId,
               phone: waId,
-              name: pushName,
+              name: fromMe ? undefined : pushName,
             }, { onConflict: "company_id,wa_id" })
             .select("id")
             .single();
           if (!contact) continue;
 
+          // Buscar QUALQUER ticket do contato (mais recente). Reabrir se fechado.
           const { data: existing } = await supabaseAdmin
             .from("tickets")
-            .select("id, unread_count")
+            .select("id, unread_count, status")
             .eq("company_id", ch.company_id)
             .eq("contact_id", contact.id)
-            .neq("status", "closed")
+            .order("last_message_at", { ascending: false })
+            .limit(1)
             .maybeSingle();
 
           let ticketId = existing?.id;
+          const nowIso = new Date().toISOString();
           if (!ticketId) {
             const { data: t } = await supabaseAdmin
               .from("tickets")
@@ -139,24 +141,24 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
                 contact_id: contact.id,
                 channel_id: ch.id,
                 status: "open",
-                unread_count: 1,
-                last_message_at: new Date().toISOString(),
+                unread_count: fromMe ? 0 : 1,
+                last_message_at: nowIso,
               })
               .select("id")
               .single();
             ticketId = t?.id;
           } else {
-            await supabaseAdmin.from("tickets").update({
-              unread_count: (existing!.unread_count ?? 0) + 1,
-              last_message_at: new Date().toISOString(),
-            }).eq("id", ticketId);
+            const patch: Record<string, unknown> = { last_message_at: nowIso };
+            if (existing!.status === "closed") patch.status = "open";
+            if (!fromMe) patch.unread_count = (existing!.unread_count ?? 0) + 1;
+            await supabaseAdmin.from("tickets").update(patch).eq("id", ticketId);
           }
           if (!ticketId) continue;
 
           const { error: msgErr } = await supabaseAdmin.from("messages").insert({
             company_id: ch.company_id,
             ticket_id: ticketId,
-            direction: "inbound",
+            direction: fromMe ? "outbound" : "inbound",
             body: text,
             wa_message_id: msgId,
           });
