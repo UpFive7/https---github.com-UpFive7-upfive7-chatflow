@@ -25,7 +25,8 @@ type Ticket = {
   status: "open" | "pending" | "closed";
   last_message_at: string;
   unread_count: number;
-  contact: { id: string; name: string | null; phone: string | null; wa_id: string } | null;
+  channel_id: string | null;
+  contact: { id: string; name: string | null; phone: string | null; wa_id: string; avatar_url: string | null } | null;
   last_message?: { body: string | null; direction: "inbound" | "outbound"; media_type: string | null } | null;
 };
 
