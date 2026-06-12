@@ -244,7 +244,9 @@ export const getChannelQr = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
 
     // ensure webhook + subscription are set (idempotent)
     const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(ch.evolution_token!)}`;
