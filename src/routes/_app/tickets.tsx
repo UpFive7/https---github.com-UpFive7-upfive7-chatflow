@@ -26,6 +26,7 @@ type Ticket = {
   last_message_at: string;
   unread_count: number;
   contact: { id: string; name: string | null; phone: string | null; wa_id: string } | null;
+  last_message?: { body: string | null; direction: "inbound" | "outbound"; media_type: string | null } | null;
 };
 
 type Message = {
@@ -35,7 +36,38 @@ type Message = {
   created_at: string;
   media_url: string | null;
   media_type: string | null;
+  sent_by_user_id: string | null;
 };
+
+function formatListTime(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Ontem";
+  return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
+}
+
+function formatDayHeader(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Hoje";
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Ontem";
+  return d.toLocaleDateString();
+}
+
+function previewText(m: Ticket["last_message"]) {
+  if (!m) return "";
+  if (m.body) return m.body;
+  if (m.media_type === "image") return "📷 Imagem";
+  if (m.media_type === "video") return "🎥 Vídeo";
+  if (m.media_type === "audio") return "🎙️ Áudio";
+  if (m.media_type === "document") return "📄 Documento";
+  if (m.media_type === "sticker") return "🩷 Sticker";
+  return "";
+}
 
 function TicketsPage() {
   const { id } = Route.useSearch();
