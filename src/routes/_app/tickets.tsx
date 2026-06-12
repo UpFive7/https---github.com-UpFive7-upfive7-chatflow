@@ -212,7 +212,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
     queryFn: async (): Promise<Message[]> => {
       const { data, error } = await supabase
         .from("messages")
-        .select("id,body,direction,created_at,media_url,media_type")
+        .select("id,body,direction,created_at,media_url,media_type,sent_by_user_id")
         .eq("ticket_id", ticket.id)
         .order("created_at", { ascending: true })
         .limit(500);
