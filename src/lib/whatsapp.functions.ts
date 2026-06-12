@@ -103,25 +103,21 @@ function extractWaId(json: any): string | null {
 }
 
 /**
- * Send-first / persist-on-success. If there is no channel or contact wa_id,
- * we still persist (channel-less ticket) so internal notes work. Otherwise,
- * an Evolution failure surfaces as { ok:false } and the message is NOT stored,
- * so the user sees the real error instead of a phantom "sent" message.
+ * Send-first / persist-on-success. loadTicketAndChannel already guarantees
+ * evolutionToken and waId, so any failure here surfaces as { ok:false } and
+ * the message is NOT stored — no phantom "sent" messages.
  */
 async function sendThenPersist(opts: {
   ticket: { id: string; company_id: string };
   userId: string;
-  evolutionToken: string | null;
-  waId: string | null;
+  evolutionToken: string;
+  waId: string;
   evoPath: string;
   evoBody: unknown;
   persist: { body?: string | null; mediaUrl?: string | null; mediaType?: string | null };
 }) {
-  let waMessageId: string | null = null;
-  if (opts.evolutionToken && opts.waId) {
-    const json = await evoSend(opts.evoPath, opts.evolutionToken, opts.evoBody);
-    waMessageId = extractWaId(json);
-  }
+  const json = await evoSend(opts.evoPath, opts.evolutionToken, opts.evoBody);
+  const waMessageId = extractWaId(json);
   const messageId = await persistOutbound({
     ticket: opts.ticket,
     userId: opts.userId,
