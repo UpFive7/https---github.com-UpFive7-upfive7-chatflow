@@ -278,26 +278,55 @@ function Conversation({ ticket }: { ticket: Ticket }) {
 
       <ScrollArea className="flex-1 px-4 py-4">
         <div className="mx-auto flex max-w-2xl flex-col gap-2">
-          {(msgsQuery.data ?? []).map((m) => (
-            <div
-              key={m.id}
-              className={cn(
-                "max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm",
-                m.direction === "outbound"
-                  ? "ml-auto bg-primary text-primary-foreground"
-                  : "bg-background",
-              )}
-            >
-              {m.media_url && <MediaPreview url={m.media_url} type={m.media_type} />}
-              {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
-              <div className={cn("mt-1 text-[10px]", m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-              </div>
-            </div>
-          ))}
+          {(() => {
+            const msgs = msgsQuery.data ?? [];
+            const out: React.ReactNode[] = [];
+            let lastDay = "";
+            for (const m of msgs) {
+              const day = new Date(m.created_at).toDateString();
+              if (day !== lastDay) {
+                lastDay = day;
+                out.push(
+                  <div key={`d-${day}`} className="my-2 flex justify-center">
+                    <span className="rounded-full bg-background px-3 py-1 text-[11px] text-muted-foreground shadow-sm">
+                      {formatDayHeader(m.created_at)}
+                    </span>
+                  </div>,
+                );
+              }
+              const viaMobile = m.direction === "outbound" && !m.sent_by_user_id;
+              out.push(
+                <div
+                  key={m.id}
+                  className={cn(
+                    "max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm",
+                    m.direction === "outbound"
+                      ? cn("ml-auto bg-primary text-primary-foreground", viaMobile && "bg-primary/80")
+                      : "bg-background",
+                  )}
+                >
+                  {m.media_url && <MediaPreview url={m.media_url} type={m.media_type} />}
+                  {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
+                  <div
+                    className={cn(
+                      "mt-1 flex items-center justify-end gap-1 text-[10px]",
+                      m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground",
+                    )}
+                  >
+                    {viaMobile && <span className="italic">via celular</span>}
+                    <span>
+                      {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                </div>,
+              );
+            }
+            return out;
+          })()}
           <div ref={endRef} />
         </div>
       </ScrollArea>
+
 
       <form
         onSubmit={(e) => {
