@@ -104,7 +104,7 @@ function ButtonsForm({ ticketId, onSent }: { ticketId: string; onSent: () => voi
       });
       const r = await sendWhatsappButtons({ data: { ticketId, title, description, footer, buttons: cleaned } });
       if (!r.ok) throw new Error(r.error);
-      if (r.warning) toast.warning(r.warning); else toast.success("Enviado");
+      toast.success("Enviado");
       invalidate(); onSent();
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
@@ -194,7 +194,7 @@ function ListForm({ ticketId, onSent }: { ticketId: string; onSent: () => void }
       })).filter((s) => s.rows.length > 0);
       const r = await sendWhatsappList({ data: { ticketId, title, description, footerText, buttonText, sections: cleanSections } });
       if (!r.ok) throw new Error(r.error);
-      if (r.warning) toast.warning(r.warning); else toast.success("Enviado");
+      toast.success("Enviado");
       invalidate(); onSent();
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
@@ -276,7 +276,7 @@ function CarouselForm({ ticketId, onSent }: { ticketId: string; onSent: () => vo
       }));
       const r = await sendWhatsappCarousel({ data: { ticketId, body, footer: footer || undefined, cards: cleanCards } });
       if (!r.ok) throw new Error(r.error);
-      if (r.warning) toast.warning(r.warning); else toast.success("Enviado");
+      toast.success("Enviado");
       invalidate(); onSent();
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }

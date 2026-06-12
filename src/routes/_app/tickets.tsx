@@ -431,8 +431,8 @@ function AttachMenu({ ticketId }: { ticketId: string }) {
             },
           });
       if (!res.ok) throw new Error(res.error);
-      if (res.warning) toast.warning(res.warning);
-      else toast.success("Enviado");
+      // sent
+      toast.success("Enviado");
       reset();
       setOpen(false);
       qc.invalidateQueries({ queryKey: ["messages", ticketId] });
