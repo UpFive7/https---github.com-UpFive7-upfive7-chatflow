@@ -1,7 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { randomBytes } from "crypto";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Evolution GO client (https://github.com/EvolutionAPI/evolution-go)
@@ -81,6 +83,17 @@ async function getCompanyId(supabase: any, userId: string): Promise<string> {
   return company.id;
 }
 
+async function requireCompanyAdmin(userId: string, companyId: string) {
+  const { data } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("company_id", companyId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (!data) throw new Error("Acesso negado: requer administrador");
+}
+
 async function loadChannel(channelId: string, companyId: string) {
   const { data, error } = await supabaseAdmin
     .from("channels")
@@ -93,6 +106,7 @@ async function loadChannel(channelId: string, companyId: string) {
   return data;
 }
 
+
 function siteUrl() {
   return process.env.SITE_URL || "https://crmup.lovable.app";
 }
@@ -101,7 +115,9 @@ const slugify = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "canal";
 
-function randSuffix() { return Math.random().toString(36).slice(2, 8); }
+function randSuffix() { return randomBytes(4).toString("hex"); }
+function randToken() { return randomBytes(32).toString("hex"); }
+
 
 function mapState(s?: { Connected?: boolean; LoggedIn?: boolean } | any): "disconnected" | "connecting" | "connected" {
   if (!s) return "disconnected";
@@ -121,8 +137,10 @@ export const createChannel = createServerFn({ method: "POST" })
   }).parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const instanceName = data.instance ?? `${slugify(data.name)}-${randSuffix()}`;
-    let token = `${instanceName}-${randSuffix()}${randSuffix()}`;
+    let token = randToken();
+
     let instanceId: string | undefined;
     let createdNow = false;
 
@@ -203,7 +221,9 @@ export const getChannelStatus = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
     const r = await evoInstance("/instance/status", ch.evolution_token!);
     if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
     const raw = evoData(r.json) ?? {};
@@ -224,7 +244,9 @@ export const getChannelQr = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
 
     // ensure webhook + subscription are set (idempotent)
     const webhookUrl = `${siteUrl()}/api/public/whatsapp/inbound?token=${encodeURIComponent(ch.evolution_token!)}`;
@@ -251,7 +273,9 @@ export const logoutChannel = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
     const r = await evoInstance("/instance/logout", ch.evolution_token!, { method: "DELETE" });
     await supabaseAdmin
       .from("channels")
@@ -265,6 +289,8 @@ export const deleteChannel = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
+
     const { data: ch } = await supabaseAdmin
       .from("channels")
       .select("id, company_id, evolution_instance_id, evolution_token")
