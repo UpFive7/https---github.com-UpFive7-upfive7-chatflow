@@ -119,6 +119,10 @@ function useRealtimeMessages() {
   }, [qc, navigate, location.pathname, location.search]);
 }
 
+function AppSidebar() {
+  const location = useLocation();
+  const isActive = (to: string) => location.pathname === to || location.pathname.startsWith(to + "/");
+
   const renderGroup = (label: string, items: ReadonlyArray<{ to: string; label: string; icon: typeof Inbox }>) => (
     <SidebarGroup>
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
