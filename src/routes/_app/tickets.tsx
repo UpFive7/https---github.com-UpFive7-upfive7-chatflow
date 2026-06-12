@@ -150,9 +150,8 @@ function TicketsPage() {
                   id === t.id && "bg-accent",
                 )}
               >
-                <Avatar className="h-10 w-10">
-                  <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
-                </Avatar>
+                <ContactAvatar contact={t.contact} />
+
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium">
