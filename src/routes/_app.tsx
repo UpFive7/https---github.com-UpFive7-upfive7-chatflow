@@ -104,7 +104,9 @@ function useRealtimeMessages() {
         if (m.ticket_id) qc.invalidateQueries({ queryKey: ["messages", m.ticket_id] });
         qc.invalidateQueries({ queryKey: ["tickets"] });
         // Notificar quando não está na tela de tickets ou conversa diferente
-        const inTicket = location.pathname === "/tickets" && location.search.includes(m.ticket_id ?? "");
+        const currentId = (location.search as { id?: string } | string | undefined);
+        const currentIdStr = typeof currentId === "string" ? currentId : currentId?.id ?? "";
+        const inTicket = location.pathname === "/tickets" && !!m.ticket_id && currentIdStr === m.ticket_id;
         if (!inTicket && m.direction === "inbound") {
           toast.message("Nova mensagem", {
             description: (m.body ?? "").slice(0, 80) || "Mídia recebida",
