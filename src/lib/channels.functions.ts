@@ -115,7 +115,9 @@ const slugify = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "canal";
 
-function randSuffix() { return Math.random().toString(36).slice(2, 8); }
+function randSuffix() { return randomBytes(4).toString("hex"); }
+function randToken() { return randomBytes(32).toString("hex"); }
+
 
 function mapState(s?: { Connected?: boolean; LoggedIn?: boolean } | any): "disconnected" | "connecting" | "connected" {
   if (!s) return "disconnected";
