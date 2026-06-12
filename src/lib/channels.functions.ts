@@ -289,6 +289,8 @@ export const deleteChannel = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
+
     const { data: ch } = await supabaseAdmin
       .from("channels")
       .select("id, company_id, evolution_instance_id, evolution_token")
