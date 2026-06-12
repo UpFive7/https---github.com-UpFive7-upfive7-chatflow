@@ -252,13 +252,22 @@ function Conversation({ ticket }: { ticket: Ticket }) {
 
   return (
     <>
-      <div className="flex h-14 items-center justify-between border-b bg-background px-4">
-        <div>
-          <div className="font-medium">{ticket.contact?.name || ticket.contact?.phone}</div>
-          <div className="text-xs text-muted-foreground">{ticket.contact?.wa_id}</div>
+      <div className="flex h-14 items-center justify-between gap-3 border-b bg-background px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <ContactAvatar contact={ticket.contact} size={36} />
+          <div className="min-w-0">
+            <div className="truncate font-medium">{ticket.contact?.name || ticket.contact?.phone}</div>
+            <div className="truncate text-xs text-muted-foreground">{ticket.contact?.wa_id}</div>
+          </div>
         </div>
-        <StatusActions ticket={ticket} />
+        <div className="flex items-center gap-1">
+          {ticket.contact && (
+            <ContactInfoPopover contact={ticket.contact} channelId={ticket.channel_id} />
+          )}
+          <StatusActions ticket={ticket} />
+        </div>
       </div>
+
 
       <ScrollArea className="flex-1 px-4 py-4">
         <div className="mx-auto flex max-w-2xl flex-col gap-2">
