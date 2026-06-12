@@ -221,7 +221,9 @@ export const getChannelStatus = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
     const r = await evoInstance("/instance/status", ch.evolution_token!);
     if (!r.ok) return { ok: false as const, error: `Evolution ${r.status}: ${evoError(r)}` };
     const raw = evoData(r.json) ?? {};
