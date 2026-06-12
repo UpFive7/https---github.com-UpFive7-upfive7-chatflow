@@ -10,22 +10,44 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 async function loadTicketAndChannel(supabase: any, ticketId: string) {
   const { data: ticket, error } = await supabase
     .from("tickets")
-    .select("id, company_id, contact_id, channel_id, contacts(wa_id)")
+    .select("id, company_id, contact_id, channel_id, contacts(wa_id, phone)")
     .eq("id", ticketId)
     .single();
   if (error || !ticket) throw new Error("Ticket não encontrado");
 
-  let evolutionToken: string | null = null;
-  if (ticket.channel_id) {
-    const { data: ch } = await supabaseAdmin
+  let channelId: string | null = ticket.channel_id ?? null;
+
+  // Auto-attach: if ticket has no channel, pick the company's connected channel
+  if (!channelId) {
+    const { data: chs } = await supabaseAdmin
       .from("channels")
-      .select("evolution_token")
-      .eq("id", ticket.channel_id)
-      .single();
-    evolutionToken = ch?.evolution_token ?? null;
+      .select("id")
+      .eq("company_id", ticket.company_id)
+      .eq("status", "connected")
+      .limit(2);
+    if (chs && chs.length === 1) {
+      channelId = chs[0].id;
+      await supabaseAdmin.from("tickets").update({ channel_id: channelId }).eq("id", ticketId);
+    } else if (!chs || chs.length === 0) {
+      throw new Error("Nenhum canal WhatsApp conectado. Conecte um canal antes de enviar.");
+    } else {
+      throw new Error("Este ticket não tem canal vinculado. Vincule um canal antes de enviar.");
+    }
   }
-  const waId = (ticket as { contacts: { wa_id: string } | null }).contacts?.wa_id ?? null;
-  return { ticket, evolutionToken, waId };
+
+  const { data: ch } = await supabaseAdmin
+    .from("channels")
+    .select("evolution_token")
+    .eq("id", channelId)
+    .single();
+  const evolutionToken = ch?.evolution_token ?? null;
+  if (!evolutionToken) throw new Error("Canal sem token Evolution configurado.");
+
+  const contact = (ticket as { contacts: { wa_id: string | null; phone: string | null } | null }).contacts;
+  const waId = contact?.wa_id ?? contact?.phone ?? null;
+  if (!waId) throw new Error("Contato sem número de WhatsApp.");
+
+  return { ticket: { ...ticket, channel_id: channelId }, evolutionToken, waId };
 }
 
 async function evoSend(path: string, token: string, body: unknown) {
@@ -81,25 +103,21 @@ function extractWaId(json: any): string | null {
 }
 
 /**
- * Send-first / persist-on-success. If there is no channel or contact wa_id,
- * we still persist (channel-less ticket) so internal notes work. Otherwise,
- * an Evolution failure surfaces as { ok:false } and the message is NOT stored,
- * so the user sees the real error instead of a phantom "sent" message.
+ * Send-first / persist-on-success. loadTicketAndChannel already guarantees
+ * evolutionToken and waId, so any failure here surfaces as { ok:false } and
+ * the message is NOT stored — no phantom "sent" messages.
  */
 async function sendThenPersist(opts: {
   ticket: { id: string; company_id: string };
   userId: string;
-  evolutionToken: string | null;
-  waId: string | null;
+  evolutionToken: string;
+  waId: string;
   evoPath: string;
   evoBody: unknown;
   persist: { body?: string | null; mediaUrl?: string | null; mediaType?: string | null };
 }) {
-  let waMessageId: string | null = null;
-  if (opts.evolutionToken && opts.waId) {
-    const json = await evoSend(opts.evoPath, opts.evolutionToken, opts.evoBody);
-    waMessageId = extractWaId(json);
-  }
+  const json = await evoSend(opts.evoPath, opts.evolutionToken, opts.evoBody);
+  const waMessageId = extractWaId(json);
   const messageId = await persistOutbound({
     ticket: opts.ticket,
     userId: opts.userId,
