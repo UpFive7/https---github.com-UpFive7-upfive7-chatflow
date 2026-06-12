@@ -26,6 +26,7 @@ type Ticket = {
   last_message_at: string;
   unread_count: number;
   contact: { id: string; name: string | null; phone: string | null; wa_id: string } | null;
+  last_message?: { body: string | null; direction: "inbound" | "outbound"; media_type: string | null } | null;
 };
 
 type Message = {
@@ -35,7 +36,38 @@ type Message = {
   created_at: string;
   media_url: string | null;
   media_type: string | null;
+  sent_by_user_id: string | null;
 };
+
+function formatListTime(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Ontem";
+  return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
+}
+
+function formatDayHeader(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Hoje";
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Ontem";
+  return d.toLocaleDateString();
+}
+
+function previewText(m: Ticket["last_message"]) {
+  if (!m) return "";
+  if (m.body) return m.body;
+  if (m.media_type === "image") return "📷 Imagem";
+  if (m.media_type === "video") return "🎥 Vídeo";
+  if (m.media_type === "audio") return "🎙️ Áudio";
+  if (m.media_type === "document") return "📄 Documento";
+  if (m.media_type === "sticker") return "🩷 Sticker";
+  return "";
+}
 
 function TicketsPage() {
   const { id } = Route.useSearch();
@@ -52,7 +84,22 @@ function TicketsPage() {
         .order("last_message_at", { ascending: false })
         .limit(100);
       if (error) throw error;
-      return (data ?? []) as unknown as Ticket[];
+      const tickets = (data ?? []) as unknown as Ticket[];
+      // Buscar prévia da última mensagem por ticket (em paralelo, bem rápido pois é por índice)
+      const previews = await Promise.all(
+        tickets.map(async (t) => {
+          const { data: m } = await supabase
+            .from("messages")
+            .select("body,direction,media_type")
+            .eq("ticket_id", t.id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          return { id: t.id, last_message: m };
+        }),
+      );
+      const map = new Map(previews.map((p) => [p.id, p.last_message]));
+      return tickets.map((t) => ({ ...t, last_message: map.get(t.id) ?? null }));
     },
   });
 
@@ -107,34 +154,52 @@ function TicketsPage() {
               Nenhum atendimento ainda. Mensagens recebidas no WhatsApp aparecerão aqui.
             </div>
           )}
-          {filtered.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => navigate({ to: "/tickets", search: { id: t.id } })}
-              className={cn(
-                "flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent",
-                id === t.id && "bg-accent",
-              )}
-            >
-              <Avatar className="h-10 w-10">
-                <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">{t.contact?.name || t.contact?.phone || t.contact?.wa_id}</span>
-                  <Badge variant={t.status === "open" ? "default" : "secondary"} className="text-[10px]">
-                    {t.status}
-                  </Badge>
+          {filtered.map((t) => {
+            const preview = previewText(t.last_message);
+            return (
+              <button
+                key={t.id}
+                onClick={() => navigate({ to: "/tickets", search: { id: t.id } })}
+                className={cn(
+                  "flex w-full items-start gap-3 border-b px-3 py-3 text-left transition-colors hover:bg-accent",
+                  id === t.id && "bg-accent",
+                )}
+              >
+                <Avatar className="h-10 w-10">
+                  <AvatarFallback>{(t.contact?.name || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">
+                      {t.contact?.name || t.contact?.phone || t.contact?.wa_id}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatListTime(t.last_message_at)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs text-muted-foreground">
+                      {t.last_message?.direction === "outbound" && (
+                        <span className="mr-1 text-foreground/60">Você:</span>
+                      )}
+                      {preview || "—"}
+                    </span>
+                    {t.unread_count > 0 ? (
+                      <Badge className="h-5 min-w-5 rounded-full px-1.5 text-[10px]">
+                        {t.unread_count}
+                      </Badge>
+                    ) : (
+                      t.status !== "open" && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t.status}
+                        </Badge>
+                      )
+                    )}
+                  </div>
                 </div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {new Date(t.last_message_at).toLocaleString()}
-                </div>
-              </div>
-              {t.unread_count > 0 && (
-                <Badge className="ml-auto h-5 min-w-5 rounded-full px-1 text-[10px]">{t.unread_count}</Badge>
-              )}
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </ScrollArea>
       </div>
 
@@ -165,7 +230,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
     queryFn: async (): Promise<Message[]> => {
       const { data, error } = await supabase
         .from("messages")
-        .select("id,body,direction,created_at,media_url,media_type")
+        .select("id,body,direction,created_at,media_url,media_type,sent_by_user_id")
         .eq("ticket_id", ticket.id)
         .order("created_at", { ascending: true })
         .limit(500);
@@ -213,26 +278,55 @@ function Conversation({ ticket }: { ticket: Ticket }) {
 
       <ScrollArea className="flex-1 px-4 py-4">
         <div className="mx-auto flex max-w-2xl flex-col gap-2">
-          {(msgsQuery.data ?? []).map((m) => (
-            <div
-              key={m.id}
-              className={cn(
-                "max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm",
-                m.direction === "outbound"
-                  ? "ml-auto bg-primary text-primary-foreground"
-                  : "bg-background",
-              )}
-            >
-              {m.media_url && <MediaPreview url={m.media_url} type={m.media_type} />}
-              {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
-              <div className={cn("mt-1 text-[10px]", m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-              </div>
-            </div>
-          ))}
+          {(() => {
+            const msgs = msgsQuery.data ?? [];
+            const out: React.ReactNode[] = [];
+            let lastDay = "";
+            for (const m of msgs) {
+              const day = new Date(m.created_at).toDateString();
+              if (day !== lastDay) {
+                lastDay = day;
+                out.push(
+                  <div key={`d-${day}`} className="my-2 flex justify-center">
+                    <span className="rounded-full bg-background px-3 py-1 text-[11px] text-muted-foreground shadow-sm">
+                      {formatDayHeader(m.created_at)}
+                    </span>
+                  </div>,
+                );
+              }
+              const viaMobile = m.direction === "outbound" && !m.sent_by_user_id;
+              out.push(
+                <div
+                  key={m.id}
+                  className={cn(
+                    "max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm",
+                    m.direction === "outbound"
+                      ? cn("ml-auto bg-primary text-primary-foreground", viaMobile && "bg-primary/80")
+                      : "bg-background",
+                  )}
+                >
+                  {m.media_url && <MediaPreview url={m.media_url} type={m.media_type} />}
+                  {m.body && <div className="whitespace-pre-wrap break-words">{m.body}</div>}
+                  <div
+                    className={cn(
+                      "mt-1 flex items-center justify-end gap-1 text-[10px]",
+                      m.direction === "outbound" ? "text-primary-foreground/70" : "text-muted-foreground",
+                    )}
+                  >
+                    {viaMobile && <span className="italic">via celular</span>}
+                    <span>
+                      {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                </div>,
+              );
+            }
+            return out;
+          })()}
           <div ref={endRef} />
         </div>
       </ScrollArea>
+
 
       <form
         onSubmit={(e) => {
