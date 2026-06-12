@@ -273,7 +273,9 @@ export const logoutChannel = createServerFn({ method: "POST" })
   .inputValidator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const companyId = await getCompanyId(context.supabase, context.userId);
+    await requireCompanyAdmin(context.userId, companyId);
     const ch = await loadChannel(data.channelId, companyId);
+
     const r = await evoInstance("/instance/logout", ch.evolution_token!, { method: "DELETE" });
     await supabaseAdmin
       .from("channels")
