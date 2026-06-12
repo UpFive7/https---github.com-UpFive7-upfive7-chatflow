@@ -330,6 +330,7 @@ function Conversation({ ticket }: { ticket: Ticket }) {
         className="flex items-end gap-2 border-t bg-background p-3"
       >
         <AttachMenu ticketId={ticket.id} />
+        <InteractiveMenu ticketId={ticket.id} />
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
