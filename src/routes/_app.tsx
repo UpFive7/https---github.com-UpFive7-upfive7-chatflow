@@ -42,6 +42,9 @@ import {
   Zap,
   Shield,
   Sparkles,
+  Bot,
+  Send,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +61,13 @@ const navMain = [
   { to: "/tickets", label: "Atendimentos", icon: Inbox },
   { to: "/board", label: "Kanban", icon: Kanban },
   { to: "/contacts", label: "Contatos", icon: Users },
+  { to: "/reports", label: "Relatórios", icon: BarChart3 },
+] as const;
+
+const navAutomation = [
+  { to: "/chatbot", label: "Chatbot Visual", icon: Bot },
+  { to: "/campaigns", label: "Campanhas", icon: Send },
+  { to: "/automations", label: "Automações", icon: Zap },
 ] as const;
 
 const navOrg = [
@@ -164,6 +174,7 @@ function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         {renderGroup("Atendimento", navMain)}
+        {renderGroup("Automação", navAutomation)}
         {renderGroup("Organização", navOrg)}
         {renderGroup("Configurar", navConfig)}
       </SidebarContent>
@@ -210,7 +221,7 @@ function UserMenu() {
 
 function AppHeader() {
   const location = useLocation();
-  const all = [...navMain, ...navOrg, ...navConfig];
+  const all = [...navMain, ...navAutomation, ...navOrg, ...navConfig];
   const current = all.find((n) => location.pathname.startsWith(n.to));
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md">

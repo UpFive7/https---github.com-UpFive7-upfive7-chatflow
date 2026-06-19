@@ -17,12 +17,16 @@ import { Route as AppTicketsRouteImport } from './routes/_app/tickets'
 import { Route as AppTeamRouteImport } from './routes/_app/team'
 import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppQuickRepliesRouteImport } from './routes/_app/quick-replies'
 import { Route as AppQueuesRouteImport } from './routes/_app/queues'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppContactsRouteImport } from './routes/_app/contacts'
+import { Route as AppChatbotRouteImport } from './routes/_app/chatbot'
 import { Route as AppChannelsRouteImport } from './routes/_app/channels'
+import { Route as AppCampaignsRouteImport } from './routes/_app/campaigns'
 import { Route as AppBoardRouteImport } from './routes/_app/board'
+import { Route as AppAutomationsRouteImport } from './routes/_app/automations'
 import { Route as ApiPublicWhatsappInboundRouteImport } from './routes/api/public/whatsapp/inbound'
 
 const SignupRoute = SignupRouteImport.update({
@@ -64,6 +68,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const AppReportsRoute = AppReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppQuickRepliesRoute = AppQuickRepliesRouteImport.update({
   id: '/quick-replies',
   path: '/quick-replies',
@@ -84,14 +93,29 @@ const AppContactsRoute = AppContactsRouteImport.update({
   path: '/contacts',
   getParentRoute: () => AppRoute,
 } as any)
+const AppChatbotRoute = AppChatbotRouteImport.update({
+  id: '/chatbot',
+  path: '/chatbot',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppChannelsRoute = AppChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCampaignsRoute = AppCampaignsRouteImport.update({
+  id: '/campaigns',
+  path: '/campaigns',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppBoardRoute = AppBoardRouteImport.update({
   id: '/board',
   path: '/board',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAutomationsRoute = AppAutomationsRouteImport.update({
+  id: '/automations',
+  path: '/automations',
   getParentRoute: () => AppRoute,
 } as any)
 const ApiPublicWhatsappInboundRoute =
@@ -105,12 +129,16 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/automations': typeof AppAutomationsRoute
   '/board': typeof AppBoardRoute
+  '/campaigns': typeof AppCampaignsRoute
   '/channels': typeof AppChannelsRoute
+  '/chatbot': typeof AppChatbotRoute
   '/contacts': typeof AppContactsRoute
   '/dashboard': typeof AppDashboardRoute
   '/queues': typeof AppQueuesRoute
   '/quick-replies': typeof AppQuickRepliesRoute
+  '/reports': typeof AppReportsRoute
   '/settings': typeof AppSettingsRoute
   '/tags': typeof AppTagsRoute
   '/team': typeof AppTeamRoute
@@ -121,12 +149,16 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/automations': typeof AppAutomationsRoute
   '/board': typeof AppBoardRoute
+  '/campaigns': typeof AppCampaignsRoute
   '/channels': typeof AppChannelsRoute
+  '/chatbot': typeof AppChatbotRoute
   '/contacts': typeof AppContactsRoute
   '/dashboard': typeof AppDashboardRoute
   '/queues': typeof AppQueuesRoute
   '/quick-replies': typeof AppQuickRepliesRoute
+  '/reports': typeof AppReportsRoute
   '/settings': typeof AppSettingsRoute
   '/tags': typeof AppTagsRoute
   '/team': typeof AppTeamRoute
@@ -139,12 +171,16 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
+  '/_app/automations': typeof AppAutomationsRoute
   '/_app/board': typeof AppBoardRoute
+  '/_app/campaigns': typeof AppCampaignsRoute
   '/_app/channels': typeof AppChannelsRoute
+  '/_app/chatbot': typeof AppChatbotRoute
   '/_app/contacts': typeof AppContactsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/queues': typeof AppQueuesRoute
   '/_app/quick-replies': typeof AppQuickRepliesRoute
+  '/_app/reports': typeof AppReportsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/tags': typeof AppTagsRoute
   '/_app/team': typeof AppTeamRoute
@@ -157,12 +193,16 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/signup'
+    | '/automations'
     | '/board'
+    | '/campaigns'
     | '/channels'
+    | '/chatbot'
     | '/contacts'
     | '/dashboard'
     | '/queues'
     | '/quick-replies'
+    | '/reports'
     | '/settings'
     | '/tags'
     | '/team'
@@ -173,12 +213,16 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/signup'
+    | '/automations'
     | '/board'
+    | '/campaigns'
     | '/channels'
+    | '/chatbot'
     | '/contacts'
     | '/dashboard'
     | '/queues'
     | '/quick-replies'
+    | '/reports'
     | '/settings'
     | '/tags'
     | '/team'
@@ -190,12 +234,16 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/signup'
+    | '/_app/automations'
     | '/_app/board'
+    | '/_app/campaigns'
     | '/_app/channels'
+    | '/_app/chatbot'
     | '/_app/contacts'
     | '/_app/dashboard'
     | '/_app/queues'
     | '/_app/quick-replies'
+    | '/_app/reports'
     | '/_app/settings'
     | '/_app/tags'
     | '/_app/team'
@@ -269,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/reports': {
+      id: '/_app/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AppReportsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/quick-replies': {
       id: '/_app/quick-replies'
       path: '/quick-replies'
@@ -297,6 +352,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContactsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/chatbot': {
+      id: '/_app/chatbot'
+      path: '/chatbot'
+      fullPath: '/chatbot'
+      preLoaderRoute: typeof AppChatbotRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/channels': {
       id: '/_app/channels'
       path: '/channels'
@@ -304,11 +366,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppChannelsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/campaigns': {
+      id: '/_app/campaigns'
+      path: '/campaigns'
+      fullPath: '/campaigns'
+      preLoaderRoute: typeof AppCampaignsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/board': {
       id: '/_app/board'
       path: '/board'
       fullPath: '/board'
       preLoaderRoute: typeof AppBoardRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/automations': {
+      id: '/_app/automations'
+      path: '/automations'
+      fullPath: '/automations'
+      preLoaderRoute: typeof AppAutomationsRouteImport
       parentRoute: typeof AppRoute
     }
     '/api/public/whatsapp/inbound': {
@@ -322,12 +398,16 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAutomationsRoute: typeof AppAutomationsRoute
   AppBoardRoute: typeof AppBoardRoute
+  AppCampaignsRoute: typeof AppCampaignsRoute
   AppChannelsRoute: typeof AppChannelsRoute
+  AppChatbotRoute: typeof AppChatbotRoute
   AppContactsRoute: typeof AppContactsRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppQueuesRoute: typeof AppQueuesRoute
   AppQuickRepliesRoute: typeof AppQuickRepliesRoute
+  AppReportsRoute: typeof AppReportsRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppTagsRoute: typeof AppTagsRoute
   AppTeamRoute: typeof AppTeamRoute
@@ -335,12 +415,16 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAutomationsRoute: AppAutomationsRoute,
   AppBoardRoute: AppBoardRoute,
+  AppCampaignsRoute: AppCampaignsRoute,
   AppChannelsRoute: AppChannelsRoute,
+  AppChatbotRoute: AppChatbotRoute,
   AppContactsRoute: AppContactsRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppQueuesRoute: AppQueuesRoute,
   AppQuickRepliesRoute: AppQuickRepliesRoute,
+  AppReportsRoute: AppReportsRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppTagsRoute: AppTagsRoute,
   AppTeamRoute: AppTeamRoute,
@@ -359,3 +443,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

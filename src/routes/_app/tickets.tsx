@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Send, Search, MessageSquare, Paperclip, Image as ImageIcon, Film, FileText, Mic, Sticker } from "lucide-react";
+import { Send, Search, MessageSquare, Paperclip, Image as ImageIcon, Film, FileText, Mic, Sticker, Briefcase } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { sendWhatsappMessage, sendWhatsappMedia, sendWhatsappSticker } from "@/lib/whatsapp.functions";
@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Label } from "@/components/ui/label";
 import { ContactAvatar, ContactInfoPopover } from "@/components/contact-info";
 import { InteractiveMenu } from "@/components/interactive-menu";
+import { LeadSidebar } from "@/components/lead-sidebar";
 
 export const Route = createFileRoute("/_app/tickets")({
   component: TicketsPage,
@@ -75,6 +76,7 @@ function TicketsPage() {
   const { id } = Route.useSearch();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  const [showSidebar, setShowSidebar] = useState(true);
   const qc = useQueryClient();
 
   const ticketsQuery = useQuery({
@@ -189,9 +191,21 @@ function TicketsPage() {
       </div>
 
       {/* Conversation */}
-      <div className="flex flex-1 flex-col bg-muted/30">
-        {selected ? <Conversation ticket={selected} /> : <EmptyState />}
+      <div className="flex flex-1 flex-col bg-muted/30 min-w-0">
+        {selected ? (
+          <Conversation
+            ticket={selected}
+            showSidebar={showSidebar}
+            setShowSidebar={setShowSidebar}
+          />
+        ) : (
+          <EmptyState />
+        )}
       </div>
+
+      {selected && showSidebar && (
+        <LeadSidebar ticket={selected} onClose={() => setShowSidebar(false)} />
+      )}
     </div>
   );
 }
@@ -205,7 +219,15 @@ function EmptyState() {
   );
 }
 
-function Conversation({ ticket }: { ticket: Ticket }) {
+function Conversation({
+  ticket,
+  showSidebar,
+  setShowSidebar,
+}: {
+  ticket: Ticket;
+  showSidebar: boolean;
+  setShowSidebar: (v: boolean) => void;
+}) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
@@ -265,6 +287,16 @@ function Conversation({ ticket }: { ticket: Ticket }) {
           {ticket.contact && (
             <ContactInfoPopover contact={ticket.contact} channelId={ticket.channel_id} />
           )}
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={() => setShowSidebar(!showSidebar)}
+            title="Ver ficha do lead"
+            className="h-8 w-8"
+          >
+            <Briefcase className="h-4 w-4 text-muted-foreground" />
+          </Button>
           <StatusActions ticket={ticket} />
         </div>
       </div>

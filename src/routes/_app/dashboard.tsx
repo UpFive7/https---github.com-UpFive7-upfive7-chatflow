@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Inbox, MessageSquare, Users, Clock, TrendingUp, CheckCircle2, ArrowUpRight } from "lucide-react";
+import { Inbox, MessageSquare, Users, Clock, TrendingUp, CheckCircle2, ArrowUpRight, Smartphone, Zap, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -30,13 +30,14 @@ function Dashboard() {
       const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       weekAgo.setHours(0, 0, 0, 0);
 
-      const [open, pending, closed, contacts, msgs, weekMsgs] = await Promise.all([
+      const [open, pending, closed, contacts, msgs, weekMsgs, channelsCount] = await Promise.all([
         supabase.from("tickets").select("id", { count: "exact", head: true }).eq("status", "open"),
         supabase.from("tickets").select("id", { count: "exact", head: true }).eq("status", "pending"),
         supabase.from("tickets").select("id", { count: "exact", head: true }).eq("status", "closed").gte("updated_at", iso),
         supabase.from("contacts").select("id", { count: "exact", head: true }),
         supabase.from("messages").select("id", { count: "exact", head: true }).gte("created_at", iso),
         supabase.from("messages").select("created_at,direction").gte("created_at", weekAgo.toISOString()).limit(5000),
+        supabase.from("channels").select("id", { count: "exact", head: true }).eq("status", "connected"),
       ]);
 
       // Bucket per day
@@ -63,6 +64,7 @@ function Dashboard() {
         closedToday: closed.count ?? 0,
         contacts: contacts.count ?? 0,
         msgsToday: msgs.count ?? 0,
+        channels: channelsCount.count ?? 0,
         chart: Object.values(days),
       };
     },
@@ -84,11 +86,11 @@ function Dashboard() {
       hint: "Esperando resposta",
     },
     {
-      label: "Resolvidos hoje",
-      value: data?.closedToday ?? "—",
-      icon: CheckCircle2,
-      tone: "bg-success/15 text-success-foreground",
-      hint: "Finalizados nas últimas 24h",
+      label: "Conectados",
+      value: data?.channels ?? "0",
+      icon: Smartphone,
+      tone: "bg-emerald-500/10 text-emerald-600",
+      hint: "Instâncias WhatsApp",
     },
     {
       label: "Mensagens hoje",

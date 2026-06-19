@@ -166,6 +166,20 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
             console.error("[whatsapp/inbound] insert failed", msgErr);
           } else {
             processed++;
+
+            // ─── AUTOMATION ENGINE GATILHOS ───
+            if (!fromMe && text) {
+              const isNewLead = !existing;
+              evaluateAutomations({
+                companyId: ch.company_id,
+                contactId: contact.id,
+                ticketId,
+                text,
+                evolutionToken: ch.evolution_token || "",
+                waId,
+                isNewLead,
+              }).catch((e) => console.error("[inbound/automations] error", e));
+            }
           }
         }
 
@@ -175,3 +189,117 @@ export const Route = createFileRoute("/api/public/whatsapp/inbound")({
     },
   },
 });
+
+// Helpers para processar automações em segundo plano
+async function sendWhatsappReply(evolutionToken: string, waId: string, text: string) {
+  const url = process.env.EVOLUTION_URL?.replace(/\/$/, "");
+  if (!url) {
+    console.warn("[automation] EVOLUTION_URL ausente");
+    return;
+  }
+  await fetch(`${url}/send/text`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: evolutionToken },
+    body: JSON.stringify({ number: waId, text }),
+  });
+}
+
+async function evaluateAutomations(args: {
+  companyId: string;
+  contactId: string;
+  ticketId: string;
+  text: string;
+  evolutionToken: string;
+  waId: string;
+  isNewLead: boolean;
+}) {
+  const { companyId, contactId, ticketId, text, evolutionToken, waId, isNewLead } = args;
+
+  // Buscar regras ativas da empresa
+  const { data: rules } = await supabaseAdmin
+    .from("automation_rules" as any)
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("active", true);
+
+  if (!rules || rules.length === 0) return;
+
+  const textNormalized = text.toLowerCase().trim();
+
+  for (const rule of rules) {
+    let triggered = false;
+
+    if (rule.trigger_event === "new_lead" && isNewLead) {
+      triggered = true;
+    } else if (rule.trigger_event === "keyword") {
+      const keywords = String(rule.conditions?.keyword ?? "").split(",").map((k) => k.trim().toLowerCase());
+      triggered = keywords.some((kw) => kw && textNormalized.includes(kw));
+    }
+
+    if (triggered) {
+      console.log(`[automation] Regra disparada: "${rule.name}" (${rule.action_type})`);
+
+      // Ação: Enviar Mensagem
+      if (rule.action_type === "send_message" && rule.action_config?.text) {
+        const textReply = rule.action_config.text;
+        await sendWhatsappReply(evolutionToken, waId, textReply);
+        await supabaseAdmin.from("messages").insert({
+          company_id: companyId,
+          ticket_id: ticketId,
+          direction: "outbound",
+          body: textReply,
+        });
+      }
+
+      // Ação: Iniciar Fluxo do Chatbot
+      if (rule.action_type === "start_flow" && rule.action_config?.flowId) {
+        const flowId = rule.action_config.flowId;
+        const { data: flow } = await supabaseAdmin
+          .from("flows" as any)
+          .select("*")
+          .eq("id", flowId)
+          .maybeSingle();
+
+        if (flow) {
+          const nodes = typeof flow.nodes === "string" ? JSON.parse(flow.nodes) : flow.nodes;
+          const edges = typeof flow.edges === "string" ? JSON.parse(flow.edges) : flow.edges;
+
+          const triggerNode = nodes.find((n: any) => n.type === "trigger");
+          if (triggerNode) {
+            const edge = edges.find((e: any) => e.source === triggerNode.id);
+            const targetNode = edge ? nodes.find((n: any) => n.id === edge.target) : null;
+
+            if (targetNode) {
+              if (targetNode.type === "text" && targetNode.config?.text) {
+                const textReply = targetNode.config.text;
+                await sendWhatsappReply(evolutionToken, waId, textReply);
+                await supabaseAdmin.from("messages").insert({
+                  company_id: companyId,
+                  ticket_id: ticketId,
+                  direction: "outbound",
+                  body: textReply,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // Ação: Aplicar Tag
+      if (rule.action_type === "apply_tag" && rule.action_config?.tagId) {
+        await supabaseAdmin
+          .from("ticket_tags")
+          .insert({ ticket_id: ticketId, tag_id: rule.action_config.tagId })
+          .catch(() => {}); // ignore duplicates
+      }
+
+      // Ação: Transferir
+      if (rule.action_type === "transfer" && rule.action_config?.queueId) {
+        await supabaseAdmin
+          .from("tickets")
+          .update({ queue_id: rule.action_config.queueId })
+          .eq("id", ticketId);
+      }
+    }
+  }
+}
