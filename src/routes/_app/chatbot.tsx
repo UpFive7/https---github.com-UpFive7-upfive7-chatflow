@@ -69,6 +69,15 @@ type Flow = {
   edges: FlowEdge[];
 };
 
+const PIPELINE_STAGES = [
+  { id: "new", name: "🆕 Novo Lead" },
+  { id: "contact", name: "📞 Em Contato" },
+  { id: "proposal", name: "📋 Proposta Enviada" },
+  { id: "negotiation", name: "🤝 Em Negociação" },
+  { id: "won", name: "✅ Ganho" },
+  { id: "lost", name: "❌ Perdido" },
+];
+
 const NODE_TYPES: { type: NodeType; label: string; icon: any; color: string; desc: string }[] = [
   { type: "trigger", label: "Início", icon: Play, color: "bg-emerald-500", desc: "Primeiro contato do lead" },
   { type: "keyword", label: "Palavra-chave", icon: Bot, color: "bg-indigo-500", desc: "Gatilho de mensagem recebida" },
