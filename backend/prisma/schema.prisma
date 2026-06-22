@@ -17,19 +17,20 @@ model User {
 }
 
 model Contact {
-  id        Int      @id @default(autoincrement())
+  id        Int       @id @default(autoincrement())
   name      String
-  phone     String   @unique
+  phone     String    @unique
   company   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  messages  Message[]
 }
 
 model Message {
-  id         Int      @id @default(autoincrement())
-  content    String
-  direction  String   // "inbound" or "outbound"
-  createdAt  DateTime @default(now())
-  contactId  Int
-  contact    Contact @relation(fields: [contactId], references: [id])
+  id        Int      @id @default(autoincrement())
+  content   String
+  direction String // "inbound" or "outbound"
+  createdAt DateTime @default(now())
+  contactId Int
+  contact   Contact  @relation(fields: [contactId], references: [id])
 }
